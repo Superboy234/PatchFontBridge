@@ -11,7 +11,7 @@
 - 每次推送都會在 Windows Server 2022 與 2025 上建置並執行全部測試，同時記錄該版本 Windows 的系統 DLL 匯出表。
 - 發行包改由 GitHub Actions 建置，附上 SHA-256 與建置來源證明（build provenance）；先建立草稿，由維護者確認後才發布。
 - 同一份原始碼重複建置會得到相同的執行檔，`build.ps1` 可在 Windows PowerShell 5.1 與 PowerShell 7、任意目前目錄、含空白或中日韓文字的路徑下執行。
-- 發行包的 `BUILD_INPUTS.json` 改為打包時依實際檔案產生，並記錄來源 commit。
+- 發行包的 `BUILD_INPUTS.json` 在打包時依實際檔案重新計算雜湊，並記錄來源 commit。
 - 發行包新增英文說明 `README.en.md`。
 - 測試失敗時會印出工具本身的完整訊息；修正 `tests/verify.ps1` 在日文系統的 Windows PowerShell 5.1 無法解析的問題。
 
@@ -22,7 +22,7 @@
 - Every push is built and tested on Windows Server 2022 and 2025, and the export tables of that Windows version's system DLLs are recorded.
 - Release packages are built by GitHub Actions with SHA-256 sums and a build provenance attestation. The workflow creates a draft; a maintainer reviews and publishes it.
 - Building the same sources again gives identical executables. `build.ps1` runs in Windows PowerShell 5.1 and PowerShell 7, from any current directory, and in folders with spaces or CJK characters in their names.
-- `BUILD_INPUTS.json` in the package is generated from the files actually packaged and records the source commit.
+- `BUILD_INPUTS.json` in the package lists hashes computed from the files actually packaged and records the source commit.
 - The package now includes the English guide `README.en.md`.
 - Failing tests print the tool's complete output. `tests/verify.ps1` could not be parsed by Windows PowerShell 5.1 on Japanese systems; this is fixed.
 

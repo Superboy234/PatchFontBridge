@@ -44,11 +44,12 @@ foreach ($arch in @('x86', 'x64')) {
 }
 
 foreach ($key in @($info.Keys | Where-Object { $_ -ne 'hosts' })) { Write-Host ('{0,-13} {1}' -f $key, $info[$key]) }
-$info.hosts | Select-Object arch, name, version, exports, unnamed, forwarded, data, exportHash, known, template | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+$columns = @('arch', 'name', 'version', 'exports', 'unnamed', 'forwarded', 'data', 'exportHash', 'known') + @(if ($info.hosts | Where-Object { $_.template }) { 'template' })
+$info.hosts | Select-Object $columns | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) {
     $lines = @("### Windows $($info.windows) ($($info.edition), $($info.image))", '', "Compiler $($info.compiler), .NET Framework $($info.framework), Visual Studio $($info.visualStudio)", '',
-        '| Arch | DLL | Version | Exports | Unnamed | Forwarded | Data | Export hash | KnownDLL | 1.4 template |', '| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- |')
-    $lines += $info.hosts | ForEach-Object { "| $($_.arch) | $($_.name) | $($_.version) | $($_.exports) | $($_.unnamed) | $($_.forwarded) | $($_.data) | $($_.exportHash) | $(if ($_.known) { 'yes' }) | $($_.template) |" }
+        "| $($columns -join ' | ') |", "|$(' --- |' * $columns.Count)")
+    $lines += $info.hosts | ForEach-Object { $entry = $_; "| $(@($columns | ForEach-Object { $entry.$_ }) -join ' | ') |" }
     [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($lines -join "`n") + "`n`n")
 }
 if ($OutputPath) {

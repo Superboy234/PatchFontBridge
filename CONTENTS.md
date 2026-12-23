@@ -12,7 +12,7 @@
 | `SimpleFontHook/` | 內嵌的 x86／x64 SFH DLL |
 | `vendor/SimpleFontHook/` | 對應的 SFH 修改版原始碼與建置依賴 |
 | `prebuilt/` | 內嵌的 x86／x64 代理範本 |
-| `BUILD_INPUTS.json` | 1.4 建置輸入的雜湊；1.5 起由打包腳本依實際檔案產生 |
+| `BUILD_INPUTS.json` | 內嵌 DLL 的 SHA-256 與來源；更換 DLL 時要一起更新，`tests/repo/verify-scripts.ps1` 會核對 |
 
 ## 腳本
 

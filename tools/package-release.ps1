@@ -51,8 +51,12 @@ foreach ($name in @('PatchFontBridge.exe', 'PatchFontBridge.Cli.exe')) {
 $inputs = @(Get-ChildItem -LiteralPath (Join-Path $root 'SimpleFontHook'), (Join-Path $root 'prebuilt') -Recurse -Filter '*.dll' |
     ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') } | Where-Object { $_ -match '^(SimpleFontHook/x(32|64)|prebuilt/x(86|64))/[^/]+\.dll$' })
 [Array]::Sort($inputs, [StringComparer]::Ordinal)
-$binaries = $inputs | ForEach-Object { "    { `"path`": `"$_`", `"sha256`": `"$(Get-Sha (Join-Path $root $_))`" }" }
-$buildInputs = "{`r`n  `"version`": `"$version`",`r`n  `"commit`": `"$commit`",`r`n  `"date`": `"$($time.ToString('yyyy-MM-dd'))`",`r`n  `"binaries`": [`r`n$($binaries -join ",`r`n")`r`n  ]`r`n}`r`n"
+# BUILD_INPUTS.json: hashes, version and commit come from this package, notes about the binaries' origin from the repository.
+$record = [ordered]@{ version = $version; commit = $commit; date = $time.ToString('yyyy-MM-dd') }
+$origin = [IO.File]::ReadAllText((Join-Path $root 'BUILD_INPUTS.json')) | ConvertFrom-Json
+foreach ($property in $origin.PSObject.Properties) { if ($property.Value -is [string] -and !$record.Contains($property.Name)) { $record[$property.Name] = $property.Value } }
+$record.binaries = @($inputs | ForEach-Object { [ordered]@{ path = $_; sha256 = Get-Sha (Join-Path $root $_) } })
+$buildInputs = ($record | ConvertTo-Json -Depth 4) + "`r`n"
 
 $start = @"
 PatchFontBridge $version

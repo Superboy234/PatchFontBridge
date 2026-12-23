@@ -48,5 +48,15 @@ foreach ($name in @('AssemblyVersion', 'AssemblyFileVersion')) {
 }
 if ([IO.File]::ReadAllText((Join-Path $root 'CHANGELOG.md')) -notmatch "(?m)^## $([regex]::Escape($version))(\D|$)") { $problems.Add("CHANGELOG.md: no section for version $version") }
 
+$recorded = @{}
+foreach ($binary in ([IO.File]::ReadAllText((Join-Path $root 'BUILD_INPUTS.json')) | ConvertFrom-Json).binaries) { $recorded[$binary.path] = $binary.sha256 }
+$binaries = @($files | Where-Object { (Get-Name $_) -match '^(SimpleFontHook/x(32|64)|prebuilt/x(86|64))/[^/]+\.dll$' })
+foreach ($file in $binaries) {
+    $name = Get-Name $file
+    if ($recorded[$name] -ne (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) { $problems.Add("BUILD_INPUTS.json: no or wrong SHA-256 for $name; update it together with the DLL") }
+    $recorded.Remove($name)
+}
+foreach ($name in $recorded.Keys) { $problems.Add("BUILD_INPUTS.json: lists $name, which does not exist") }
+
 if ($problems.Count) { $problems | ForEach-Object { "FAIL $_" }; exit 1 }
-"PASS $($scripts.Count) scripts, $($texts.Count) text files, $($workflows.Count) workflows, version $version"
+"PASS $($scripts.Count) scripts, $($texts.Count) text files, $($workflows.Count) workflows, $($binaries.Count) recorded DLLs, version $version"
