@@ -1,0 +1,100 @@
+# A tag v<version> builds, tests and packages that commit, then creates a DRAFT release. Publishing stays manual.
+# Every other run is a rehearsal: it does the same work and stops before the draft. That happens when this file or
+# the packaging script changes, and on request:
+#   gh workflow run release.yml --ref <branch or tag>
+# If creating the draft failed for an existing tag, repeat it with:
+#   gh workflow run release.yml --ref v1.5.0 -f dry_run=false
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+    branches: ['**']
+    paths: # not evaluated for tags
+      - .github/workflows/release.yml
+      - tools/package-release.ps1
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Stop before creating the draft release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build, test and package
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        shell: powershell
+        run: .\build.ps1
+
+      - name: Test
+        shell: powershell
+        run: .\tests\run-all.ps1
+
+      - name: Package
+        shell: powershell
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: .\tools\package-release.ps1 -SkipBuild -Tag $env:TAG
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: releases/
+          if-no-files-found: error
+
+  check:
+    name: Check the release files
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Compare checksums and show the contents
+        run: |
+          sha256sum --check --strict SHA256SUMS.txt
+          test -s release-notes.md
+          unzip -l PatchFontBridge-*-win.zip
+          { cat release-notes.md; echo; echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  draft:
+    name: Create the draft release
+    needs: [package, check]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || !inputs.dry_run) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the draft
+      id-token: write # sign the provenance
+      attestations: write # store the provenance
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: PatchFontBridge-*-win.zip
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "PatchFontBridge ${TAG#v}" \
+            --notes-file release-notes.md PatchFontBridge-*-win.zip SHA256SUMS.txt
