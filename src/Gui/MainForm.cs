@@ -45,7 +45,7 @@ sealed class MainForm:Form {
  readonly Panel advanced=new Panel(),logPanel=new Panel();readonly FontPreview preview=new FontPreview();readonly Timer debounce=new Timer(),poll=new Timer();readonly ProgressBar progress=new ProgressBar();
  readonly List<Control> inputs=new List<Control>();readonly Preferences preferences=Preferences.Load();Analysis analysis;bool running,updating,analyzing;int revision,selectedView;int keyVk=121,keyMods=3;
  public MainForm(){
-  AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft JhengHei UI",10);Text="PatchFontBridge 1.4";ClientSize=new Size(940,740);StartPosition=FormStartPosition.CenterScreen;DoubleBuffered=true;
+  AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft JhengHei UI",10);Text="PatchFontBridge "+AppInfo.Version+"";ClientSize=new Size(940,740);StartPosition=FormStartPosition.CenterScreen;DoubleBuffered=true;
   using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("app.icon"))if(s!=null)Icon=new Icon(s,new Size(256,256));
   var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty};root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,78));root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
   var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,Padding=new Padding(22,12,22,12),Tag="card",Margin=Padding.Empty};header.RowStyles.Add(new RowStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,86));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,86));
@@ -121,7 +121,7 @@ sealed class MainForm:Form {
  async Task InstallSelected(){
   if(analysis==null||hosts.SelectedItem==null)return;string gp=Path.GetFullPath(game.Text),pp=patch.Text;var c=(Candidate)hosts.SelectedItem;FontPreset p;bool upgrade=File.Exists(Integration.Marker(gp));
   try{p=ReadPreset();p.Validate();if(!upgrade)Core.BindPatch(analysis,pp);else pp=(string)XDocument.Load(Integration.Marker(gp)).Root.Attribute("SourcePatch")??pp;}catch(Exception e){WriteLog(e.Message);return;}
-  string place=placement.SelectedIndex==2?"translation":placement.SelectedIndex==1?"patch":"root",mode=original.SelectedIndex==1?"delete":"bak";bool compatible=early.Checked;var a=analysis;
+  string place=placement.SelectedIndex==2?"translation":placement.SelectedIndex==1?"patch":"root",mode=original.SelectedIndex==1?"delete":"bak";var compatible=early.Checked?StartupMode.Early:StartupMode.Entry;var a=analysis;
   string plan="安裝到："+Path.GetDirectoryName(gp)+"\n漢化主代理："+(place=="translation"?Path.Combine(Path.GetDirectoryName(gp),"漢化補丁"):place=="patch"?Path.GetDirectoryName(Path.GetFullPath(pp)):Path.GetDirectoryName(gp))+"\n字型："+(p.OverrideFont?p.Face:"保留漢化原字型")+" / "+p.HotkeyText()+"\n原漢化 DLL："+(mode=="delete"?"刪除，保留回復備份":"改為 .bak")+"\nPickerShowOnStartup=0";
   if(upgrade)plan+="\n將先還原上一版原件，再更新整合；失敗時恢復上一版。";
   if(MessageBox.Show(this,plan,"安裝確認",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;

@@ -88,7 +88,7 @@ static class Integration {
         bool retire=!data.ContainsKey(sourcePatch)&&sourcePatch.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase);
         var paths=data.Keys.ToList();if(retire)paths.Add(sourcePatch);
         string backup=Path.Combine(root,".WinmmProxyMaker","backups",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));Directory.CreateDirectory(backup);
-        var record=new XElement("Installation",new XAttribute("Format","2"),new XAttribute("Game",game),new XAttribute("SourcePatch",sourcePatch),new XAttribute("Backup",backup),new XAttribute("State","pending"),new XAttribute("Version","1.4"),new XAttribute("PrimaryProxy",(string)m.Attribute("PrimaryProxy")??(string)m.Attribute("Host")),new XAttribute("Payload",(string)m.Attribute("Payload")),new XAttribute("InstalledAt",DateTime.UtcNow.ToString("o")));
+        var record=new XElement("Installation",new XAttribute("Format","2"),new XAttribute("Game",game),new XAttribute("SourcePatch",sourcePatch),new XAttribute("Backup",backup),new XAttribute("State","pending"),new XAttribute("Version",AppInfo.Version),new XAttribute("PrimaryProxy",(string)m.Attribute("PrimaryProxy")??(string)m.Attribute("Host")),new XAttribute("Payload",(string)m.Attribute("Payload")),new XAttribute("InstalledAt",DateTime.UtcNow.ToString("o")));
         int id=0;
         foreach(string target in paths) {
             bool exists=File.Exists(target);byte[] newData;bool hasNew=data.TryGetValue(target,out newData);
@@ -112,7 +112,7 @@ static class Integration {
             log("安裝完成：漢化代理 + SimpleFontHook "+(string)m.Attribute("Architecture")+"\nPickerShowOnStartup=0\n備份："+backup);
         }catch(Exception e){try{Restore(marker,log);}catch(Exception rollback){throw new Exception(e.Message+"\n自動回復未完成："+rollback.Message+"\n紀錄："+marker);}throw;}
     }
-    public static void Restore(string marker,Action<string> log) {
+    public static void Restore(string marker,Action<string> log,bool force=false) {
         var r=XDocument.Load(marker).Root;
         if((string)r.Attribute("Format")!="2"){Core.LegacyRestore(marker,log);return;}
         string game=Full((string)r.Attribute("Game")),root=Path.GetDirectoryName(game),source=Full((string)r.Attribute("SourcePatch")),backup=Full((string)r.Attribute("Backup"));Stopped(game);
@@ -134,7 +134,7 @@ static class Integration {
     public static bool Loaded(string game,out string reason){
         reason="尚未安裝";try{
             string marker=Marker(game);if(!File.Exists(marker))return false;var m=XDocument.Load(marker).Root;
-            if((string)m.Attribute("Version")!="1.2"&&(string)m.Attribute("Version")!="1.3"&&(string)m.Attribute("Version")!="1.3.1"&&(string)m.Attribute("Version")!="1.4"){reason="舊版安裝，需更新代理以確認載入狀態";return false;}
+            if((string)m.Attribute("Version")!="1.2"&&(string)m.Attribute("Version")!="1.3"&&(string)m.Attribute("Version")!="1.3.1"&&(string)m.Attribute("Version")!="1.4"&&(string)m.Attribute("Version")!=AppInfo.Version){reason="舊版安裝，需更新代理以確認載入狀態";return false;}
             string root=Path.GetDirectoryName(Path.GetFullPath(game)),proxy=Child(root,(string)m.Attribute("PrimaryProxy")),log=proxy+".proxy.log";
             foreach(var f in m.Elements("File").Where(f=>!(bool)f.Attribute("Retired")&&((string)f.Attribute("Target")).EndsWith(".dll",StringComparison.OrdinalIgnoreCase))){string t=(string)f.Attribute("Target");if(!File.Exists(t)||Core.Hash(t)!=(string)f.Attribute("InstalledHash")){reason="DLL 已變更，需重新確認載入";return false;}}
             DateTime installed=DateTime.Parse((string)m.Attribute("InstalledAt"),null,System.Globalization.DateTimeStyles.RoundtripKind);
@@ -164,6 +164,12 @@ static class Integration {
             catch(Exception rollback){throw new Exception(error.Message+"\n上一版回復未完成："+rollback.Message);}
             throw;
         }
+    }
+    /// <summary>Everything the GUI and CLI show about one game's installation.</summary>
+    public static InstallState Inspect(string game) {
+        var s=new InstallState{Marker=Marker(game)}; s.Installed=File.Exists(s.Marker); s.Loaded=Loaded(game,out s.Reason);
+        if(s.Installed) { var r=XDocument.Load(s.Marker).Root; s.Version=(string)r.Attribute("Version")??""; s.SourcePatch=(string)r.Attribute("SourcePatch")??""; }
+        return s;
     }
 }
 }
