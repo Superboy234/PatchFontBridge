@@ -209,6 +209,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp" />
+    <ClCompile Include="winmm_proxy.cpp" />
     <ClCompile Include="hooks\font_hooks.cpp" />
     <ClCompile Include="ui\font_picker.cpp" />
     <ClCompile Include="utils.cpp" />
@@ -217,6 +218,7 @@
     <ClCompile Include="hooks\internal\engines\common\engine_common.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="winmm_exports_x86.inc" />
     <None Include="hooks\internal\engines\README.md" />
     <None Include="hooks\internal\engines\common\README.md" />
     <None Include="hooks\internal\engines\artemis\README.md" />
@@ -233,6 +235,7 @@
     <None Include="hooks\internal\engines\softpal\README.md" />
     <None Include="hooks\internal\engines\tinkerbell\README.md" />
     <None Include="hooks\internal\engines\tyrano\README.md" />
+    <None Include="hooks\internal\engines\topcat\README.md" />
     <None Include="hooks\internal\engines\unity\README.md" />
     <None Include="hooks\internal\engines\yuris\README.md" />
     <None Include="hooks\internal\engines\common\engine_font_export.cppinc" />
@@ -270,6 +273,7 @@
     <None Include="hooks\internal\engines\bgi\bgi_cache_hooks.cppinc" />
     <None Include="hooks\internal\engines\bgi\bgi_runtime.cppinc" />
     <None Include="hooks\internal\engines\catsystem2\catsystem2_font.cppinc" />
+    <None Include="hooks\internal\engines\topcat\topcat_font.cppinc" />
     <None Include="hooks\internal\font_hooks_platform.cppinc" />
     <None Include="hooks\internal\font_hooks_install.cppinc" />
     <None Include="hooks\internal\engines\engine_file_dispatch.cppinc" />

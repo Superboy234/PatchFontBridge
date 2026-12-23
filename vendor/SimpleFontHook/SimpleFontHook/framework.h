@@ -10,6 +10,12 @@ namespace Config {
         TextSubstitutionModeSimplifiedToTraditional = 2,
     };
 
+    enum KrkrNativeDispatchModeValue : int {
+        KrkrNativeDispatchAuto = 0,
+        KrkrNativeDispatchForce = 1,
+        KrkrNativeDispatchDisabled = 2,
+    };
+
     extern bool EnableFontHook;
     extern bool EnableFaceNameReplace;
     extern bool EnableCharsetReplace;
@@ -24,9 +30,6 @@ namespace Config {
     extern bool EnableCodepageRedirect;
     extern bool EnableTextSubstitution;
     extern bool PickerShowOnStartup;
-    extern bool PickerRequireGameWindow;
-    extern UINT PickerHotkeyVK;
-    extern UINT PickerHotkeyModifiers;
     extern int TextSubstitutionMode;
     extern UINT TextSubstitutionCodepage;
     extern UINT YurisAtlasCodepage;
@@ -46,6 +49,7 @@ namespace Config {
     extern bool ArtemisClearFontCacheOnSwitch;
     extern bool EnableKrkrHook;
     extern bool KrkrDisablePrerenderedFonts;
+    extern int KrkrNativeDispatchMode;
     extern bool EnableEntisHook;
     extern bool EntisDisableBitmapFonts;
     extern bool EntisRefreshFontOnSwitch;
@@ -71,6 +75,7 @@ namespace Config {
     extern bool EnableRenPyHook;
     extern bool RenPyRedirectFonts;
     extern bool RenPyRefreshFontOnSwitch;
+    extern bool EnableTopCatHook;
     extern wchar_t DxLibCachedFontNameW[LF_FACESIZE];
 
     extern wchar_t ForcedFontNameW[LF_FACESIZE];

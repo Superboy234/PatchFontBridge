@@ -2,7 +2,6 @@
 #include "font_picker.h"
 #include "../font/font_patcher.h"
 #include "../framework.h"
-#include "../hooks/font_hooks.h"
 #include <algorithm>
 #include <commctrl.h>
 #include <windowsx.h>

@@ -35,6 +35,66 @@ Application Error 记录 `WINMM.dll+0x5f305`。调试器捕获的第二次机会
 原始 DLL、调用约定反汇编、调试转储及执行记录位于 `artifacts/krkr-compat/runtime/`；
 同一事务的四个交付角色及离线回归记录仍位于 `artifacts/krkr-compat/`。
 
+## KRKR：预渲染字体桥接兼容回退
+
+`native-font-dispatch install=1` 只证明 `V2Link` 已提供可绑定接口且 `FuncCall` Detour
+安装成功，不证明该游戏后续的 `mapPrerenderedFont` 调用已经通过，也不能单独证明崩溃
+发生在 Detour 内。没有异常码或故障地址时，先用单变量配置确认问题是否由运行时桥接触发。
+
+在目标目录的 `FontHook.ini` 中设置，并在下一次启动前生效：
+
+```ini
+[FontHook]
+KrkrDisablePrerenderedFonts=0
+```
+
+此模式不包装插件 `V2Link`，也不安装共享 `FuncCall` Detour；原生 TFT 映射与文件访问保持
+不变，通用字体 API 钩子和其他 2.6 适配器仍可使用。代价是 TFT 预渲染文字不会由 Krkr
+适配器切换到实时字体路径。移除此键或设为 `1` 可恢复默认 2.6 桥接行为。
+
+对照测试时记录是否在进入首个场景前退出、是否在首次 `mappfont` 后退出，并保存单次
+`FontHook.trace.log`、Windows Application Error 的异常码/故障模块/故障偏移及 DLL 哈希。
+如果关闭桥接后仍出现同一故障，应转查代理导出或其他通用钩子，不应把问题归因于
+`FuncCall` Detour。
+
+### 版本能力门控
+
+`KrkrDisablePrerenderedFonts=1` 不再直接代表“对所有 TVP 强制安装 2.6 ABI
+桥接”。自动模式先读取主模块固定文件版本，再决定是否允许进入 `V2Link`、
+`TVPGetScriptDispatch` 和 `FuncCall` 路径。当前已验证的能力范围是 TVP `1.4.x`；
+低于 `1.4.0.0`、没有版本资源或其他未知版本保持原生 map/unmap 和 TFT 路径。
+
+目标 `恋愛、借りちゃいました.exe` 的固定文件版本为 `1.3.3.7`，因此即使目录中
+保留旧的 `KrkrDisablePrerenderedFonts=1`，自动模式也不会触碰不兼容的 TVP 虚接口。
+支持 2.6 桥接的 `hfeti_risa_crack.exe` 固定文件版本为 `1.4.0.8`，自动模式允许
+继续执行原有的 2.6 绑定；若目标没有版本资源但已经确认 ABI，可显式设置：
+
+```ini
+[FontHook]
+KrkrDisablePrerenderedFonts=1
+KrkrNativeDispatchMode=1
+```
+
+`KrkrNativeDispatchMode=2` 或 `KrkrDisablePrerenderedFonts=0` 始终关闭桥接。
+自动模式的判定依据是主模块版本和 TVP 能力证据，不使用单个游戏文件名。
+
+## BGI：系统对话框字体触发度量探测
+
+当 BGI 栅格兼容已启用时，`CreateFont*` 钩子会在游戏字体创建路径同步测量源字体与替换
+字体的字形度量。若转储栈显示该路径由 `user32.dll` 的系统对话框代码发起，继续执行
+多轮 BGI 度量探测可能耗尽较深 UI 调用栈。当前处理仅让这类系统 UI 请求跳过 BGI 专用
+尺寸归一化；通用字体名称替换、游戏模块发起的 BGI 度量归一化及其他引擎功能保持启用。
+日志以 `[DEBUG][BGI] metric normalization skipped reason=user32-font-request` 标记该回退。
+
+## BGI：OTM 逻辑字体名递归
+
+部分 BGI 字体初始化函数会将 `GetOutlineTextMetricsW` 的 `otmpFaceName` 与原始请求名比较。
+字体替换后如果直接返回替换字体名，函数会递归重建字体，最终表现为 `0xC00000FD`
+栈溢出。当前 BGI 身份确认后，OTM 查询只在输出缓冲区边界通过、且当前 HFONT 具备源
+`LOGFONT` 元数据时恢复源逻辑 face name；实际替换字体、度量值和其他引擎路径不变。
+该回退不依赖 `BgiPatchGdiImports` 或字形缓存刷新开关。验证时应记录进程退出码不是
+`0xC00000FD`，以及目标程序仍能进入初始场景。
+
 ## 日志文件
 
 运行日志写入目标程序目录中的 `FontHook.trace.log`。每个进程会话第一次写入时重建
@@ -88,6 +148,7 @@ DebugPickerThreadLogLimit=0
 | `[TRACE]` | 安装、配置版本和 API 采样 |
 | `[DEBUG][TextSub]` | 文字映射输入和输出 |
 | `[DEBUG][BGI]` | BGI 身份、DSC/LINE 字体脚本、GDI 缓存和度量适配 |
+| `[DEBUG][TopCat]` | TopCat 身份、x86 主模块 GDI IAT 安装、字体 wrapper 和调用点度量保护 |
 | `[DEBUG][CatSystem2]` | classic CatSystem2 字体源、文件重定向和缺失目录枚举回退 |
 | `[DEBUG][UnityMono]` | Unity Mono 运行时绑定和对象应用 |
 | `[DEBUG][CatSystemUnity]` | Unity IL2CPP/TMP 运行时适配 |
@@ -123,8 +184,21 @@ DebugPickerThreadLogLimit=0
 
 ### 字体切换后没有变化
 
-检查 `ConfigVersion` 是否更新、目标引擎是否使用内部缓存，以及对应适配器是否记录了
-缓存清理或资源重建。不要直接把问题归因于字体名称替换失败。
+先确认当前适配器实际覆盖的字体创建路径。配置更新只影响后续新建的字体对象；已有 UI
+对象、字形贴图或游戏私有缓存不会因此自动重建。适配器没有明确记录缓存刷新能力时，
+不要假设它会清缓存或重绘，也不要仅凭最终画面判断字体创建 Hook 未命中。
+
+### TopCat 菜单或对话仍显示原字体
+
+TopCat 适配器只接管已识别 x86 主模块中的 `CreateFontIndirectA` 和 `GetTextMetricsA`
+导入调用。依次查看 `[DEBUG][TopCat]` 的身份、能力和 `phase=install decision=active`；
+`phase=font-call decision=wrapper-hit` 证明有字体创建请求经过该入口，
+`font-created` 记录通用 Hook 创建后的实际字体名。
+
+这些日志不代表菜单、按钮和对话 UI 全部使用 GDI，也不会触发游戏 EXE 重建已缓存的字体
+或贴图。若日志确认 wrapper 命中但特定 UI 仍使用原字体，应按游戏自己的渲染/缓存路径
+处理；不要通过猜测内部地址或跨线程刷新来强制改写其状态。详细覆盖范围见
+[TopCat 适配说明](../SimpleFontHook/hooks/internal/engines/topcat/README.md)。
 
 ### 繁简映射开启后回想文本断行异常
 

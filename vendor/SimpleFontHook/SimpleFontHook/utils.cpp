@@ -27,9 +27,6 @@ namespace Config {
     bool EnableCodepageRedirect = false;
     bool EnableTextSubstitution = false;
     bool PickerShowOnStartup = true;
-    bool PickerRequireGameWindow = false;
-    UINT PickerHotkeyVK = VK_INSERT;
-    UINT PickerHotkeyModifiers = 0;
     int TextSubstitutionMode = TextSubstitutionModeJapaneseTraditional;
     UINT TextSubstitutionCodepage = 932;
     UINT YurisAtlasCodepage = 0;
@@ -48,7 +45,8 @@ namespace Config {
     bool ArtemisRedirectFontFiles = true;
     bool ArtemisClearFontCacheOnSwitch = true;
     bool EnableKrkrHook = true;
-    bool KrkrDisablePrerenderedFonts = true;
+    bool KrkrDisablePrerenderedFonts = false;
+    int KrkrNativeDispatchMode = KrkrNativeDispatchAuto;
     bool EnableEntisHook = true;
     bool EntisDisableBitmapFonts = true;
     bool EntisRefreshFontOnSwitch = true;
@@ -74,6 +72,7 @@ namespace Config {
     bool EnableRenPyHook = true;
     bool RenPyRedirectFonts = true;
     bool RenPyRefreshFontOnSwitch = true;
+    bool EnableTopCatHook = true;
     wchar_t DxLibCachedFontNameW[LF_FACESIZE] = L"";
     wchar_t ForcedFontNameW[LF_FACESIZE] = L"galgame";
     wchar_t SourceFontNameW[LF_FACESIZE] = L"galgame";
@@ -854,9 +853,6 @@ namespace Utils {
         AppendIniUnsigned(out, "CodepageRedirectTo", Config::CodepageRedirectTo);
         AppendIniBool(out, "EnableTextSubstitution", Config::EnableTextSubstitution);
         AppendIniBool(out, "PickerShowOnStartup", Config::PickerShowOnStartup);
-        AppendIniBool(out, "PickerRequireGameWindow", Config::PickerRequireGameWindow);
-        AppendIniInt(out, "PickerHotkeyVK", (int)Config::PickerHotkeyVK);
-        AppendIniInt(out, "PickerHotkeyModifiers", (int)Config::PickerHotkeyModifiers);
         AppendIniInt(out, "TextSubstitutionMode", Config::TextSubstitutionMode);
         AppendIniUnsigned(out, "TextSubstitutionCodepage", Config::TextSubstitutionCodepage);
         AppendIniUnsigned(out, "SpoofFromCharset", Config::SpoofFromCharset);
@@ -884,6 +880,7 @@ namespace Utils {
         AppendIniInt(out, "ArtemisRubySize", Config::ArtemisRubySize);
         AppendIniBool(out, "EnableKrkrHook", Config::EnableKrkrHook);
         AppendIniBool(out, "KrkrDisablePrerenderedFonts", Config::KrkrDisablePrerenderedFonts);
+        AppendIniInt(out, "KrkrNativeDispatchMode", Config::KrkrNativeDispatchMode);
         AppendIniBool(out, "EnableEntisHook", Config::EnableEntisHook);
         AppendIniBool(out, "EntisDisableBitmapFonts", Config::EntisDisableBitmapFonts);
         AppendIniBool(out, "EntisRefreshFontOnSwitch", Config::EntisRefreshFontOnSwitch);
@@ -911,6 +908,7 @@ namespace Utils {
         AppendIniBool(out, "EnableRenPyHook", Config::EnableRenPyHook);
         AppendIniBool(out, "RenPyRedirectFonts", Config::RenPyRedirectFonts);
         AppendIniBool(out, "RenPyRefreshFontOnSwitch", Config::RenPyRefreshFontOnSwitch);
+        AppendIniBool(out, "EnableTopCatHook", Config::EnableTopCatHook);
 
         AppendIniBool(out, "EnableFontHeightScale", Config::EnableFontHeightScale);
         AppendIniBool(out, "EnableFontWidthScale", Config::EnableFontWidthScale);
@@ -968,26 +966,26 @@ namespace Utils {
 
         IniEntries kv = ParseIni(content);
         const std::string* fontNameWValue = FindIniValue(kv, "FontNameW");
-        // Restore font names
-        // A picker-only configuration is valid and must still load startup
-        // visibility and routing. Missing a font name does not invalidate it.
-        std::wstring fontW = fontNameWValue
-            ? Utf8ToWide(*fontNameWValue) : Config::ForcedFontNameW;
-        if (LooksLikeInternalMetricCloneName(fontW)) {
-            Trace("[Config] Ignored saved internal metric clone font name.");
-            fontW.clear();
-        }
-        wcsncpy_s(Config::ForcedFontNameW, fontW.c_str(), LF_FACESIZE - 1);
-        wcsncpy_s(Config::SourceFontNameW, fontW.c_str(), LF_FACESIZE - 1);
+        if (fontNameWValue) {
+            // Restore font names. Engine-only compatibility files may omit
+            // FontNameW and leave the compiled defaults unchanged.
+            std::wstring fontW = Utf8ToWide(*fontNameWValue);
+            if (LooksLikeInternalMetricCloneName(fontW)) {
+                Trace("[Config] Ignored saved internal metric clone font name.");
+                fontW.clear();
+            }
+            wcsncpy_s(Config::ForcedFontNameW, fontW.c_str(), LF_FACESIZE - 1);
+            wcsncpy_s(Config::SourceFontNameW, fontW.c_str(), LF_FACESIZE - 1);
 
-        if (const std::string* fontNameAValue = FindIniValue(kv, "FontNameA")) {
-            std::wstring fontAW = Utf8ToWide(*fontNameAValue);
-            if (LooksLikeInternalMetricCloneName(fontAW)) fontAW.clear();
-            WideCharToMultiByte(CP_ACP, 0, fontAW.c_str(), -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
-        } else {
-            WideCharToMultiByte(CP_ACP, 0, Config::ForcedFontNameW, -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            if (const std::string* fontNameAValue = FindIniValue(kv, "FontNameA")) {
+                std::wstring fontAW = Utf8ToWide(*fontNameAValue);
+                if (LooksLikeInternalMetricCloneName(fontAW)) fontAW.clear();
+                WideCharToMultiByte(CP_ACP, 0, fontAW.c_str(), -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            } else {
+                WideCharToMultiByte(CP_ACP, 0, Config::ForcedFontNameW, -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            }
+            Config::ForcedFontNameA[LF_FACESIZE - 1] = '\0';
         }
-        Config::ForcedFontNameA[LF_FACESIZE - 1] = '\0';
 
         Config::EnableFontHook = ReadIniInt(kv, "EnableFontHook", 0) != 0;
         Config::EnableFaceNameReplace = ReadIniInt(kv, "EnableFaceNameReplace", 0) != 0;
@@ -1013,10 +1011,6 @@ namespace Utils {
             ReadIniInt(kv, "ToCodePage", CP_UTF8));
         Config::EnableTextSubstitution = ReadIniInt(kv, "EnableTextSubstitution", 0) != 0;
         Config::PickerShowOnStartup = ReadIniInt(kv, "PickerShowOnStartup", 1) != 0;
-        Config::PickerRequireGameWindow = ReadIniInt(kv, "PickerRequireGameWindow", 0) != 0;
-        Config::PickerHotkeyVK = (UINT)ReadIniInt(kv, "PickerHotkeyVK", VK_INSERT);
-        if (!Config::PickerHotkeyVK || Config::PickerHotkeyVK > 255) Config::PickerHotkeyVK = VK_INSERT;
-        Config::PickerHotkeyModifiers = (UINT)ReadIniInt(kv, "PickerHotkeyModifiers", 0) & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
         Config::TextSubstitutionMode = ReadIniInt(kv, "TextSubstitutionMode", Config::TextSubstitutionModeJapaneseTraditional);
         if (Config::TextSubstitutionMode < Config::TextSubstitutionModeJapaneseTraditional ||
             Config::TextSubstitutionMode > Config::TextSubstitutionModeSimplifiedToTraditional) {
@@ -1056,7 +1050,13 @@ namespace Utils {
         Config::ArtemisRedirectFontFiles = ReadIniInt(kv, "ArtemisRedirectFontFiles", 1) != 0;
         Config::ArtemisClearFontCacheOnSwitch = ReadIniInt(kv, "ArtemisClearFontCacheOnSwitch", 1) != 0;
         Config::EnableKrkrHook = ReadIniInt(kv, "EnableKrkrHook", 1) != 0;
-        Config::KrkrDisablePrerenderedFonts = ReadIniInt(kv, "KrkrDisablePrerenderedFonts", 1) != 0;
+        Config::KrkrDisablePrerenderedFonts = ReadIniInt(kv, "KrkrDisablePrerenderedFonts", 0) != 0;
+        Config::KrkrNativeDispatchMode = ReadIniInt(kv, "KrkrNativeDispatchMode",
+            Config::KrkrNativeDispatchAuto);
+        if (Config::KrkrNativeDispatchMode < Config::KrkrNativeDispatchAuto ||
+            Config::KrkrNativeDispatchMode > Config::KrkrNativeDispatchDisabled) {
+            Config::KrkrNativeDispatchMode = Config::KrkrNativeDispatchAuto;
+        }
         Config::EnableEntisHook = ReadIniInt(kv, "EnableEntisHook", 1) != 0;
         Config::EntisDisableBitmapFonts = ReadIniInt(kv, "EntisDisableBitmapFonts", 1) != 0;
         Config::EntisRefreshFontOnSwitch = ReadIniInt(kv, "EntisRefreshFontOnSwitch", 1) != 0;
@@ -1088,6 +1088,7 @@ namespace Utils {
         Config::EnableRenPyHook = ReadIniInt(kv, "EnableRenPyHook", 1) != 0;
         Config::RenPyRedirectFonts = ReadIniInt(kv, "RenPyRedirectFonts", 1) != 0;
         Config::RenPyRefreshFontOnSwitch = ReadIniInt(kv, "RenPyRefreshFontOnSwitch", 1) != 0;
+        Config::EnableTopCatHook = ReadIniInt(kv, "EnableTopCatHook", 1) != 0;
         if (const std::string* cachedDxLibValue = FindIniValue(kv, "DxLibCachedFontNameW")) {
             std::wstring cachedDxLibFont = Utf8ToWide(*cachedDxLibValue);
             wcsncpy_s(Config::DxLibCachedFontNameW, cachedDxLibFont.c_str(), LF_FACESIZE - 1);

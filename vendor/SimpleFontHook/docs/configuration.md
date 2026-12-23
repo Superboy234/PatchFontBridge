@@ -100,7 +100,7 @@
 | [BGI](../SimpleFontHook/hooks/internal/engines/bgi/README.md) | `EnableBgiHook=1`、`BgiPatchGdiImports=1`、`BgiClearGlyphCacheOnSwitch=1` |
 | [Artemis](../SimpleFontHook/hooks/internal/engines/artemis/README.md) | `EnableArtemisHook=1`、`ArtemisPatchTables=1`、`ArtemisRedirectFontFiles=1`、`ArtemisClearFontCacheOnSwitch=1` |
 | [Artemis Legacy](../SimpleFontHook/hooks/internal/engines/artemis_legacy/README.md) | 共享 Artemis 开关、字体路径、字号、间距和文字映射配置 |
-| [KiriKiri](../SimpleFontHook/hooks/internal/engines/krkr/README.md) | `EnableKrkrHook=1`、`KrkrDisablePrerenderedFonts=1` |
+| [KiriKiri](../SimpleFontHook/hooks/internal/engines/krkr/README.md) | `EnableKrkrHook=1`、`KrkrDisablePrerenderedFonts=1`、`KrkrNativeDispatchMode=0` |
 | [Entis](../SimpleFontHook/hooks/internal/engines/entis/README.md) | `EnableEntisHook=1`、`EntisDisableBitmapFonts=1`、`EntisRefreshFontOnSwitch=1` |
 | [Softpal](../SimpleFontHook/hooks/internal/engines/softpal/README.md) | `EnableSoftpalHook=1`、`SoftpalDisableDefaultFontDat=1`、`SoftpalForceDefaultOptionToSystemFont=1` |
 | [Escude](../SimpleFontHook/hooks/internal/engines/escude/README.md) | `EnableEscudeHook=1`、`EscudeVirtualFontConfig=1` |
@@ -113,9 +113,15 @@
 | [TyranoScript](../SimpleFontHook/hooks/internal/engines/tyrano/README.md) | `EnableTyranoHook=1`、`TyranoRedirectWebFonts=1` |
 | [Ren'Py](../SimpleFontHook/hooks/internal/engines/renpy/README.md) | `EnableRenPyHook=1`、`RenPyRedirectFonts=1`、`RenPyRefreshFontOnSwitch=1` |
 | [YU-RIS](../SimpleFontHook/hooks/internal/engines/yuris/README.md) | `YurisAtlasCodepage=0`（INI 诊断覆盖项）；使用 `EnableFontHook`、`FontNameW` 和通用度量配置 |
+| [TopCat](../SimpleFontHook/hooks/internal/engines/topcat/README.md) | `EnableTopCatHook=1` |
 
 BGI 的 `EnableBgiHook` 同时控制 x86/x64 DSC 解码后的 LINE 字体脚本层和 Win32 GDI
 栅格层；`BgiPatchGdiImports`、`BgiClearGlyphCacheOnSwitch` 只作用于 Win32 GDI 路径。
+KiriKiri 的 `KrkrDisablePrerenderedFonts=1` 默认使用安全自动判定：已验证的 TVP
+1.4.x 版本才启用 2.6 原生分派桥接，旧版本、版本信息缺失或能力未知时透传 TFT。
+设置 `KrkrDisablePrerenderedFonts=0` 或 `KrkrNativeDispatchMode=2` 可始终关闭桥接；
+`KrkrNativeDispatchMode=1` 仅用于已经确认 ABI 兼容但版本无法自动识别的目标。
+详细行为见 [KiriKiri 适配器说明](../SimpleFontHook/hooks/internal/engines/krkr/README.md)。
 LINE 脚本能力默认自动检测，不要求单独配置或外置 `scrdrv._bp`。
 
 Artemis 还保存 `ArtemisFontPath`、`ArtemisFontSize=0` 和 `ArtemisRubySize=-1`。
@@ -201,10 +207,3 @@ DebugPickerThreadLogLimit=32
 
 逐项验证时保存 `FontHook.ini`、`FontHook.trace.log` 和进程内版本号；完整的样本固定与
 证据字段见 [功能证据与复刻流程](reproduction.md)。
-
-## WinmmProxyMaker 快捷键扩展
-PickerHotkeyVK 指定虚拟键（1–255），PickerHotkeyModifiers 为 Alt=1、Ctrl=2、Shift=4、Win=8 的组合。默认 Insert；保存配置时保留这两个字段。启动时先尝试自定义键，注册失败时使用 Insert/Pause/Scroll Lock 回退；修改后重启游戏生效。
-
-PickerRequireGameWindow=1：选择器等待本进程游戏窗口，字体钩子安装时机保持不变。FontPreset OverrideFont 默认关闭；快捷键配置不自动修改字体、字集或代码页。
-
-WinmmProxyMaker 1.3.1：FontNameW 可省略；读取配置不会提前返回，快捷键与启动显示配置仍然生效。启动隐藏不依赖全局热键注册成功。
