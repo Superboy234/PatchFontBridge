@@ -16,11 +16,11 @@
     },
     {
       "path": "prebuilt/x86/proxy.dll",
-      "sha256": "7d0390d635c83e9a67ed9aa9397422b6c111d5bb50a41f9cd7da6b009382db48"
+      "sha256": "7d56b971d5d9f48fe761a93ece23758a2a07fc493142afc442e104de346ae4cc"
     },
     {
       "path": "prebuilt/x64/proxy.dll",
-      "sha256": "d080150d06e34a425fecc0e1ea9b7a84db8f4a4aec68daf9f9dbc79d1a313674"
+      "sha256": "7f57791d4ccb93be43bb8c3afd7ea074867c6f8733aed58a2d3c8bae4cb1c2a9"
     }
   ]
 }

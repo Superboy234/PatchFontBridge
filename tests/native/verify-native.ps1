@@ -146,10 +146,13 @@ $assembler /nologo /c /DCALLER /Focaller.obj registers-$arch.asm || exit /b 1
 $assembler /nologo /c /Fofunctions.obj registers-$arch.asm || exit /b 1
 cl /nologo /LD /O2 /MT /DFONT_HOOK marker.cpp /Fofont.obj /Fe:font.dll /link user32.lib || exit /b 1
 cl /nologo /LD /O2 /MT marker.cpp /Fopatch.obj /Fe:patch.dll /link user32.lib || exit /b 1
+cl /nologo /LD /O2 /MT /DHELPER marker.cpp /Fohelper.obj /Fe:helper.dll /link user32.lib || exit /b 1
+cl /nologo /LD /O2 /MT /DNEEDS_HELPER marker.cpp /Fopatch-helper.obj /Fe:patch-helper.dll /link user32.lib helper.lib || exit /b 1
 cl /nologo /LD /O2 /MT locker.cpp /Folocker.obj /Fe:locker.dll /link version.lib || exit /b 1
 cl /nologo /LD /O2 /MT /DALERTABLE locker.cpp /Foalertable.obj /Fe:alertable.dll /link version.lib || exit /b 1
 cl /nologo /LD /O2 /MT /DCALLBACK_HOST locker.cpp /Focallback.obj /Fe:callback.dll /link version.lib || exit /b 1
 cl /nologo /O2 /MT /EHsc game.cpp /Fogame.obj /Fe:game.exe /link /ENTRY:RawEntry /SUBSYSTEM:CONSOLE version.lib || exit /b 1
+cl /nologo /O2 /MT /EHsc /DTHREAD_LOCAL game.cpp /Fogame-tls.obj /Fe:game-tls.exe /link /ENTRY:RawEntry /SUBSYSTEM:CONSOLE version.lib || exit /b 1
 cl /nologo /O2 /MT /EHsc /DALERTABLE game.cpp /Fogame-alertable.obj /Fe:game-alertable.exe /link /ENTRY:RawEntry /SUBSYSTEM:CONSOLE version.lib alertable.lib || exit /b 1
 cl /nologo /O2 /MT /EHsc /W4 /WX checks.cpp /Fe:checks.exe /link caller.obj imagehlp.lib || exit /b 1
 cl /nologo /c /O2 /MT fake.cpp /Fofake.obj || exit /b 1
@@ -174,7 +177,7 @@ link /nologo /DLL /OPT:NOICF /DEF:data.def /OUT:data.dll fake-data.obj functions
         function New-GameFolder([string]$name, [string]$mode) {
             $folder = Join-Path $work "$arch $name 漢化 テスト"
             New-Item -ItemType Directory -Path (Join-Path $folder '漢化補丁') | Out-Null
-            foreach ($file in @('game.exe', 'game-alertable.exe', 'alertable.dll')) { Copy-Item (Join-Path $build $file) $folder }
+            foreach ($file in @('game.exe', 'game-tls.exe', 'game-alertable.exe', 'alertable.dll')) { Copy-Item (Join-Path $build $file) $folder }
             Copy-Item (Join-Path $build 'font.dll') (Join-Path $folder 'winmm.dll')
             Copy-Item (Join-Path $build 'patch.dll') (Join-Path $folder $payload)
             New-Proxy $arch $version 'version.dll' $payload $mode (Join-Path $folder 'version.dll')
@@ -203,6 +206,24 @@ link /nologo /DLL /OPT:NOICF /DEF:data.def /OUT:data.dll fake-data.obj functions
             }
             Pass "$arch static import, mode=$mode, $runs runs"
         }
+        $folder = New-GameFolder 'thread-local' 'Entry'
+        $proxy = Join-Path $folder 'version.dll'
+        for ($i = 1; $i -le 30; $i++) { Assert-Run "$arch thread_local run $i" (Join-Path $folder 'game-tls.exe') @('entry', ($proxy + '.proxy.log')) | Out-Null }
+        Pass "$arch no thread starts before a game with thread_local objects, 30 runs"
+
+        $folder = New-GameFolder 'dependency' 'Entry'
+        $proxy = Join-Path $folder 'version.dll'
+        Copy-Item (Join-Path $build 'patch-helper.dll') (Join-Path $folder $payload) -Force
+        Copy-Item (Join-Path $build 'helper.dll') $folder
+        # Start-Check does not start it in the game folder, which Windows would search as well.
+        Assert-Run "$arch dependency in the game folder" (Join-Path $folder 'game.exe') @('entry', ($proxy + '.proxy.log')) | Out-Null
+        Assert-Log $proxy 'entry' 1
+        Move-Item (Join-Path $folder 'helper.dll') (Join-Path $folder '漢化補丁')
+        Remove-Item ($proxy + '.proxy.log')
+        Assert-Run "$arch dependency beside the patch" (Join-Path $folder 'game.exe') @('entry', ($proxy + '.proxy.log')) | Out-Null
+        Assert-Log $proxy 'entry' 1
+        Pass "$arch DLL that the patch needs, in the game folder or beside the patch"
+
         $folder = New-GameFolder 'alertable' 'Entry'
         $proxy = Join-Path $folder 'version.dll'
         Assert-Run "$arch alertable DllMain" (Join-Path $folder 'game-alertable.exe') @('deferred', ($proxy + '.proxy.log')) | Out-Null
@@ -229,6 +250,21 @@ link /nologo /DLL /OPT:NOICF /DEF:data.def /OUT:data.dll fake-data.obj functions
         Assert-Run "$arch long path" $checks @('dynamic', "$deep\version.dll") | Out-Null
         Assert-Log "$deep\version.dll" 'deferred' 1
         Pass "$arch path of $($deep.Length) characters"
+
+        # A game whose own path is short enough, while the paths of the log and the patch are not.
+        $folder = Join-Path $work "$arch-edge"
+        $folder += '\' + ('e' * (232 - $folder.Length))
+        [IO.Directory]::CreateDirectory("$folder\漢化補丁") | Out-Null
+        foreach ($file in @('winmm.dll', $payload, 'version.dll')) { [IO.File]::Copy("$deep\$file", "\\?\$folder\$file") }
+        $places = @("$folder\version.dll")
+        $share = '\\localhost\' + $folder[0] + '$' + $folder.Substring(2)
+        if ([IO.Directory]::Exists($share)) { $places += "$share\version.dll" } else { Write-Host "SKIP $arch network path: this user cannot open $($share.Substring(0, 14))" }
+        foreach ($place in $places) {
+            [IO.File]::Delete("\\?\$folder\version.dll.proxy.log")
+            Assert-Run "$arch edge path" $checks @('dynamic', $place) | Out-Null
+            Assert-Log "\\?\$folder\version.dll" 'deferred' 1
+            Pass "$arch path of $($place.Length) characters, $($place.Substring(0, 3))..."
+        }
 
         # --- Stubs and resolution -------------------------------------------------------------------------
         $proxy = New-FakeFolder 'registers' 'fake.dll'
@@ -272,6 +308,14 @@ link /nologo /DLL /OPT:NOICF /DEF:data.def /OUT:data.dll fake-data.obj functions
             Pass "$arch rejected $($case[0]) as $($case[1]): $reason"
         }
         if (Invoke-Static $imageType 'Unsupported' @('fake.dll', (Open-Pe (Join-Path $build 'fake.dll')))) { throw 'fake.dll should be accepted' }
+        # Some packers write a raw size that reaches over the next sections. Windows maps only the virtual size.
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $build 'fake.dll'))
+        $header = [BitConverter]::ToInt32($bytes, 0x3C)
+        $section = $header + 24 + [BitConverter]::ToUInt16($bytes, $header + 20)
+        [BitConverter]::GetBytes([uint32]($bytes.Length - [BitConverter]::ToUInt32($bytes, $section + 20))).CopyTo($bytes, $section + 16)
+        [IO.File]::WriteAllBytes((Join-Path $build 'oversized.dll'), $bytes)
+        $count = (Get-Exports (Open-Pe (Join-Path $build 'oversized.dll'))).Count
+        if (!$count -or $count -ne (Get-Exports (Open-Pe (Join-Path $build 'fake.dll'))).Count) { throw 'A section with an oversized raw size hides the exports' }
         }
 
         # On x86 its exported GUIDs are in the code section.

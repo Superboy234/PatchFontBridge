@@ -38,11 +38,6 @@ const DWORD kSlotValue = 0x3FFFFFFF;
 const DWORD kMaxPathChars = 32768;
 const LONGLONG kMaxLogBytes = 64 * 1024;
 
-// How long the fallback worker leaves the patch to the main thread, and how long the main thread
-// waits for a worker that took over after all.
-const DWORD kEntryTimeoutMs = 2000;
-const DWORD kFallbackLoadTimeoutMs = 30000;
-
 struct Config {
     DWORD magic;
     DWORD version;
@@ -57,8 +52,6 @@ struct Config {
 const Config* gConfig;
 HMODULE volatile gSystem;
 volatile LONG gPatchClaimed;
-HANDLE gWakeWorker;     // Entry mode: the APC ran, or could not be used
-HANDLE gPatchLoaded;    // Entry mode: the worker finished loading the patch
 
 HMODULE Self() { return reinterpret_cast<HMODULE>(&__ImageBase); }
 
@@ -86,7 +79,7 @@ enum PathBase { SystemFolder, ProxyFolder, ProxyFile };
 // Returns base + tail on the heap (null on failure, with the last error set).
 wchar_t* MakePath(PathBase base, const wchar_t* tail) {
     const DWORD tailChars = lstrlenW(tail);
-    const DWORD prefixChars = 4;    // room for "\\?\"
+    const DWORD prefixChars = 6;    // what "\\?\" or "\\?\UNC\" adds
     wchar_t* buffer = static_cast<wchar_t*>(
         HeapAlloc(GetProcessHeap(), 0, (prefixChars + kMaxPathChars + 1 + tailChars + 1) * sizeof(wchar_t)));
     if (!buffer) {
@@ -110,14 +103,19 @@ wchar_t* MakePath(PathBase base, const wchar_t* tail) {
 
     // Without the prefix, Win32 rejects long paths in processes that are not long-path aware.
     wchar_t* start = path;
-    if (length + tailChars >= MAX_PATH && path[1] == L':') {
-        start = buffer;
-        start[0] = start[1] = start[3] = L'\\';
-        start[2] = L'?';
+    if (length + tailChars >= MAX_PATH) {
+        const wchar_t* prefix = nullptr;
+        if (path[1] == L':') {
+            prefix = L"\\\\?\\";
+            start = path - 4;
+        } else if (path[0] == L'\\' && path[1] == L'\\' && path[2] != L'?' && path[2] != L'.') {
+            prefix = L"\\\\?\\UNC\\";     // replaces the two backslashes before the server name
+            start = path - 6;
+        }
+        for (DWORD i = 0; prefix && prefix[i]; ++i) start[i] = prefix[i];
     }
-    if (start != buffer) {
-        for (DWORD i = 0; i <= length + tailChars; ++i) buffer[i] = start[i];
-    }
+    DWORD count = 0;
+    do buffer[count] = start[count]; while (start[count++]);
     return buffer;
 }
 
@@ -229,15 +227,18 @@ void ResolveAll() {
 DWORD LoadBeside(const wchar_t* name) {
     wchar_t* path = MakePath(ProxyFolder, name);
     if (!path) return GetLastError();
+    // DLLs the patch needs are searched in its own folder instead of the game's.
     HMODULE module = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     DWORD error = module ? 0 : GetLastError();
+    // A patch in a subfolder may need one from the game folder: search both.
+    if (error == ERROR_MOD_NOT_FOUND &&
+        LoadLibraryExW(path, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)) error = 0;
     Free(path);
     return error;
 }
 
-// Returns false when another thread already took the job.
-bool LoadPatchOnce(const char* mode) {
-    if (InterlockedExchange(&gPatchClaimed, 1)) return false;
+void LoadPatchOnce(const char* mode) {
+    if (InterlockedExchange(&gPatchClaimed, 1)) return;
     ResolveAll();
     const wchar_t* payload = AtRva<wchar_t>(gConfig->payload);
     const DWORD fontError = LoadBeside(L"winmm.dll");
@@ -253,7 +254,6 @@ bool LoadPatchOnce(const char* mode) {
     line.Text(" load_error="); line.Number(patchError);
     line.Text(" font_error="); line.Number(fontError);
     line.Write();
-    return true;
 }
 
 // PEB.LoaderLock has been at these offsets in every Windows version since XP.
@@ -268,24 +268,27 @@ bool InsideDllMain() {
     return loaderLock && loaderLock->OwningThread == UlongToHandle(GetCurrentThreadId());
 }
 
-// Queued to the main thread during process initialization. The loader's final NtContinue delivers
-// it after every DllMain has returned and before the entry point runs.
-void CALLBACK EntryApc(ULONG_PTR) {
-    // A DllMain that waits alertably delivers it too early; loading the patch would then happen
-    // under the loader lock, so leave it to the worker.
-    if (InsideDllMain()) {
-        SetEvent(gWakeWorker);
-        return;
-    }
-    if (LoadPatchOnce("entry")) SetEvent(gWakeWorker);
-    else WaitForSingleObject(gPatchLoaded, kFallbackLoadTimeoutMs);
+DWORD WINAPI Worker(void*) {
+    LoadPatchOnce("deferred");
+    return 0;
 }
 
-DWORD WINAPI Worker(void*) {
-    if (gWakeWorker) WaitForSingleObject(gWakeWorker, kEntryTimeoutMs);
-    LoadPatchOnce("deferred");
-    if (gPatchLoaded) SetEvent(gPatchLoaded);
-    return 0;
+// Every new thread first runs the TLS callbacks of the EXE. Before the entry point its C runtime is
+// not ready for that, and a program with thread_local objects can crash. So Entry mode must not
+// start a thread unless it has no other way to load the patch.
+void StartWorker() {
+    HANDLE worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
+    if (worker) CloseHandle(worker);
+}
+
+// Queued during process initialization to the thread that runs it: the main thread, unless whoever
+// started the process made another thread run first. The loader's final NtContinue delivers it
+// after every DllMain has returned and before that thread's own code runs.
+void CALLBACK EntryApc(ULONG_PTR) {
+    // A DllMain that waits alertably delivers it too early; loading the patch would then happen
+    // under the loader lock.
+    if (InsideDllMain()) StartWorker();
+    else LoadPatchOnce("entry");
 }
 
 __declspec(noreturn) void FailMissingExport(DWORD entry, DWORD error) {
@@ -336,13 +339,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID isProcessSta
         LoadPatchOnce("early");
         return TRUE;
     }
-    if (gConfig->mode == kModeEntry && isProcessStart) {
-        gWakeWorker = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        gPatchLoaded = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        const bool queued = gWakeWorker && gPatchLoaded && QueueUserAPC(EntryApc, GetCurrentThread(), 0);
-        if (!queued && gWakeWorker) SetEvent(gWakeWorker);
-    }
-    HANDLE worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
-    if (worker) CloseHandle(worker);
+    const bool queued = gConfig->mode == kModeEntry && isProcessStart && QueueUserAPC(EntryApc, GetCurrentThread(), 0);
+    if (!queued) StartWorker();
     return TRUE;
 }

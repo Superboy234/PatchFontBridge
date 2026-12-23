@@ -482,6 +482,20 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
     }
     if (!$LegacyCli) { Skip 'update from release' 'no -LegacyCli given' }
 
+    if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Test 'an administrator prepares the log for games started normally' {
+            $root = NewGame 'elevated'; $exe = Exe $root; $before = Tree $root
+            Pfb 0 @('install', $exe)
+            $log = Join-Path $root 'version.dll.proxy.log'
+            $rules = (Get-Acl -LiteralPath $log).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            Assert ($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' -and !$_.IsInherited -and $_.FileSystemRights.HasFlag([Security.AccessControl.FileSystemRights]::Modify) }) 'Users may not write the log'
+            $state = PfbJson @('status', $exe)
+            Assert (!$state.loaded -and $state.reason -like 'Start the game once*') "The empty log counts as a result: $($state.reason)"
+            Pfb 0 @('restore', $exe)
+            Assert ((Tree $root) -eq $before) 'Restoring left something behind'
+        }
+    } else { Skip 'an administrator prepares the log for games started normally' 'needs an administrator' }
+
     Test 'load log' {
         $read = $integration.GetMethod('ReadLoadResult', $static)
         $judge = { param($log) $p = [object[]]@([string]$log, 'p.dll', $null); $ok = $read.Invoke($null, $p); "$ok|$($p[2])" }

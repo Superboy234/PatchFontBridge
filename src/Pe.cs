@@ -83,8 +83,11 @@ sealed class Pe {
             uint raw = FileU32(entry + 20), rawSize = FileU32(entry + 16);
             // The loader rounds the file offset down to a sector for normally aligned images.
             if (sectionAlignment >= 0x1000) raw &= ~0x1FFu;
+            // It maps whole pages of the virtual size, however much data the file has for the section.
+            uint mapped = FileU32(entry + 8), alignment = Math.Max(sectionAlignment, 0x1000);
+            if (mapped == 0) mapped = rawSize;
             sections.Add(new Section {
-                Va = FileU32(entry + 12), Size = Math.Max(FileU32(entry + 8), rawSize),
+                Va = FileU32(entry + 12), Size = (uint)Math.Min(uint.MaxValue, (mapped + (ulong)alignment - 1) / alignment * alignment),
                 RawSize = rawSize, Raw = raw, Flags = FileU32(entry + 36)
             });
         }
