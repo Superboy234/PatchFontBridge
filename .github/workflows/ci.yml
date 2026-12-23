@@ -70,7 +70,6 @@ jobs:
           name: test-results-${{ matrix.os }}
           path: |
             test-results/
-            tests/**/*.png
             !test-results/fixtures/
           retention-days: 14
 
