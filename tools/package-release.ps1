@@ -62,25 +62,27 @@ $start = @"
 PatchFontBridge $version
 
 1. 完整解壓縮，雙擊 PatchFontBridge.exe。
-2. 關閉遊戲，選擇遊戲 EXE 與原漢化 DLL。
-3. 確認位置，按「安裝到遊戲目錄」。
+2. 關閉遊戲，選擇遊戲 EXE，確認自動找到的漢化補丁 DLL。
+3. 按「檢查並安裝…」，看過會變動的檔案後按「安裝」。
+4. 啟動一次遊戲，工具會顯示漢化和 SimpleFontHook 有沒有載入。
 
 不需要準備 SimpleFontHook DLL，不需要安裝 C++ Build Tools。
 需要 Windows 10／11 與 .NET Framework 4.8。
-首次使用可先保留原字型，確認漢化正常後再啟用字型替換。
-還原：關閉遊戲後按「還原原 DLL」。
+首次使用可先保留原字型，確認漢化正常後再替換字型。
+還原：關閉遊戲後按「還原…」。
 
 詳細說明見 README.md。
 
 ----
 
 1. Extract everything, then open PatchFontBridge.exe.
-2. Close the game. Choose the game EXE and the original localization patch DLL.
-3. Check the location and install into the game folder.
+2. Close the game. Choose the game EXE and check the localization patch DLL that was found.
+3. Choose "Review and install...", read the list of changes, then choose "Install".
+4. Start the game once. The tool then shows whether the patch and SimpleFontHook were loaded.
 
 No separate SimpleFontHook DLL and no C++ Build Tools are needed.
 Requires Windows 10/11 and .NET Framework 4.8.
-To undo, close the game and restore the original DLL from the same window.
+To undo, close the game and choose "Restore...".
 
 See README.en.md for details.
 "@.Replace("`r`n", "`n").Replace("`n", "`r`n") + "`r`n"
@@ -94,6 +96,18 @@ foreach ($name in @('PatchFontBridge.exe', 'PatchFontBridge.exe.config', 'PatchF
     $entries[$name] = Join-Path $root $name
 }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'licenses') -File) { $entries["licenses/$($file.Name)"] = $file.FullName }
+# Links in the README files to something that is not in the package lead to this commit on GitHub.
+foreach ($name in @('README.md', 'README.en.md')) {
+    $text = [regex]::Replace([IO.File]::ReadAllText($entries[$name]), '\]\((?!https?:|#)([^)#]+)', {
+        param($match)
+        $target = $match.Groups[1].Value
+        if ($entries.ContainsKey($target)) { return $match.Value }
+        if (!(Test-Path -LiteralPath (Join-Path $root $target))) { throw "$name links to $target, which does not exist." }
+        $kind = if ($target -like '*.png') { 'raw' } else { 'blob' }
+        "](https://github.com/Superboy234/PatchFontBridge/$kind/$($commit.Substring(0, 40))/$target"
+    })
+    $entries[$name] = $utf8.GetBytes($text)
+}
 $names = @($entries.Keys)
 [Array]::Sort($names, [StringComparer]::Ordinal)
 
