@@ -39,6 +39,7 @@
 **SimpleFontHook**
 
 - 更新到上游 2.9，本地修改改為獨立的補丁檔。
+- 上游為了避免部分 KiriKiri 遊戲當掉，不再預設替換它們的預渲染（TFT）文字。更新後如果這類文字不再換字型，請在 `FontHook.ini` 的 `[FontHook]` 加上 `KrkrDisablePrerenderedFonts=1`。
 - DLL 不再使用 UPX 加殼。1.4 內建的加殼版本曾被 Microsoft Defender 誤判並隔離。
 - `FontHook.ini` 可以是 UTF-8、UTF-16 或系統字碼頁；紀錄檔有大小上限；過長的紀錄訊息不再讓遊戲中止。
 - 沒有遊戲視窗時會釋放選單快捷鍵；關閉選單視窗只會隱藏它。
@@ -87,6 +88,7 @@
 **SimpleFontHook**
 
 - Updated to upstream 2.9; local changes are now separate patch files.
+- Upstream no longer replaces the prerendered (TFT) text of KiriKiri games by default, because some of them crashed. If such text stops changing its font after the update, add `KrkrDisablePrerenderedFonts=1` to `[FontHook]` in `FontHook.ini`.
 - The DLLs are no longer packed with UPX. Microsoft Defender had flagged and quarantined the packed version bundled with 1.4.
 - `FontHook.ini` can be UTF-8, UTF-16 or in the system code page. The log has a size limit, and very long messages no longer end the game.
 - The menu hotkey is released while the game has no window, and closing the menu window only hides it.
