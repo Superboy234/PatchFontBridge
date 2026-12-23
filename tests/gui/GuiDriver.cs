@@ -777,7 +777,11 @@ static class GuiDriver {
         using (var whole = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppArgb)) {
             form.DrawToBitmap(whole, new Rectangle(Point.Empty, form.Size));
             Point origin = form.PointToScreen(Point.Empty);
-            return whole.Clone(new Rectangle(origin.X - form.Left, origin.Y - form.Top, form.ClientSize.Width, form.ClientSize.Height), PixelFormat.Format24bppRgb);
+            var client = new Rectangle(origin.X - form.Left, origin.Y - form.Top, form.ClientSize.Width, form.ClientSize.Height);
+            // Clone would only say "out of memory".
+            if (!new Rectangle(Point.Empty, whole.Size).Contains(client))
+                throw new InvalidOperationException("The window " + form.Bounds + " does not contain its client area " + client + "; limits " + form.MinimumSize + " to " + form.MaximumSize + ", state " + form.WindowState + ", screen " + Screen.FromControl(form));
+            return whole.Clone(client, PixelFormat.Format24bppRgb);
         }
     }
 

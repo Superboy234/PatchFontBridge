@@ -323,7 +323,8 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         $root = NewGame 'lost'; $exe = Exe $root
         Pfb 0 @('install', $exe, '--original', 'delete')
         Get-ChildItem (Join-Path $root '.WinmmProxyMaker\backups') -Recurse -Filter '*.bin' | Remove-Item
-        Assert ((@((PfbJson @('status', $exe)).lost) -join '|') -eq (Join-Path $root 'winmm.dll')) 'The status does not name exactly the lost original'
+        $lost = @((PfbJson @('status', $exe)).lost | Sort-Object) -join '|'
+        Assert ($lost -eq ((Join-Path $root 'FontHook.ini') + '|' + (Join-Path $root 'winmm.dll'))) "The status names other lost originals: $lost"
         $refused = (Pfb 1 @('restore', $exe)).Err
         Assert ($refused.Contains((Join-Path $root 'winmm.dll')) -and !$refused.Contains((Patch $root))) 'The lost originals are not named correctly'
         Pfb 0 @('restore', $exe, '--force')
