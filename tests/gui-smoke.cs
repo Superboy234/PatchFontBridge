@@ -11,23 +11,33 @@ using System.Windows.Forms;
 static class GuiSmoke {
     const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-    static int Main(string[] args) {
-        Exception failure = null;
-        IntPtr desktop = CreateDesktopW("pfb-tests-" + Guid.NewGuid().ToString("N"), null, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
-        if (desktop == IntPtr.Zero) throw new Win32Exception();
-        var tool = Assembly.LoadFrom(args[0]);
-        var thread = new Thread(() => {
-            try {
-                if (!SetThreadDesktop(desktop)) throw new Win32Exception();
-                Configure(tool);
-                Window(tool, args.Length > 1 ? args[1] : null);
-            } catch (Exception e) { failure = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e; }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        if (!thread.Join(120000)) { Console.Error.WriteLine("The window did not finish within two minutes."); Environment.Exit(3); }
-        if (failure != null) { Console.Error.WriteLine(failure); return 1; }
-        return 0;
+    [STAThread] static int Main(string[] args) {
+        if (args[0] != "--window") return RunOnOwnDesktop(args);
+        try {
+            // Without this an exception in an event handler opens a dialog that nobody can see or close.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            var tool = Assembly.LoadFrom(args[1]);
+            Configure(tool);
+            Window(tool, args.Length > 2 ? args[2] : null);
+            return 0;
+        } catch (Exception e) { Console.Error.WriteLine(e is TargetInvocationException && e.InnerException != null ? e.InnerException : e); return 1; }
+    }
+
+    // A thread cannot move to another desktop once COM has given it a window, so the check runs in a process that starts there.
+    static int RunOnOwnDesktop(string[] args) {
+        string desktop = "pfb-tests-" + Guid.NewGuid().ToString("N");
+        if (CreateDesktopW(desktop, null, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero) throw new Win32Exception();
+        string self = Assembly.GetExecutingAssembly().Location;
+        var start = new StartupInfo { Desktop = desktop, Flags = 0x100, Input = GetStdHandle(-10), Output = GetStdHandle(-11), Error = GetStdHandle(-12) };
+        start.Size = Marshal.SizeOf(start);
+        ProcessInformation process;
+        var line = new StringBuilder("\"" + self + "\" --window \"" + string.Join("\" \"", args) + "\"");
+        if (!CreateProcessW(self, line, IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref start, out process)) throw new Win32Exception();
+        if (WaitForSingleObject(process.Process, 120000) != 0) {
+            TerminateProcess(process.Process, 3);
+            Console.Error.WriteLine("The window did not finish within two minutes."); return 3;
+        }
+        int code; return GetExitCodeProcess(process.Process, out code) ? code : 1;
     }
 
     static void Window(Assembly tool, string game) {
@@ -73,5 +83,16 @@ static class GuiSmoke {
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr CreateDesktopW(string name, string device, IntPtr mode, int flags, uint access, IntPtr security);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string file, StringBuilder line, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, int flags, IntPtr environment, string directory, ref StartupInfo start, out ProcessInformation process);
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
+        public int Size; public string Reserved, Desktop, Title; public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public short Show, Reserved2Size; public IntPtr Reserved2, Input, Output, Error;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
 }

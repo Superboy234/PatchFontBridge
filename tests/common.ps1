@@ -15,22 +15,24 @@ function Invoke-Program([string]$File, [string[]]$Arguments = @(), [int]$Timeout
     [PatchFontBridgeTests.ProcessRunner]::Run($File, $Arguments, $Directory, $TimeoutSeconds, $oemCodePage, !$hasConsole, [bool]$Echo)
 }
 
-function Format-Failure([string]$Reason, [string]$File, [string[]]$Arguments, $Result) {
+# Prints everything the program said, then throws only the reason: 5.1 wraps and repeats long exception texts.
+function Stop-Test([string]$Reason, [string]$File, [string[]]$Arguments, $Result) {
     $text = if ($Result.Output.Trim()) { $Result.Output.TrimEnd() } else { '(no output)' }
     $code = if ($Result.TimedOut) { 'killed after the time limit' } else { 'exit code {0} (0x{0:X8})' -f $Result.ExitCode }
-    "$Reason`n  command: $(Split-Path $File -Leaf) $($Arguments -join ' ')`n  result: $code, $('{0:N1}' -f $Result.Seconds) s`n  output:`n    $($text -replace "`r?`n", "`n    ")"
+    Write-Host "FAIL $Reason`n  command: $(Split-Path $File -Leaf) $($Arguments -join ' ')`n  result: $code, $('{0:N1}' -f $Result.Seconds) s`n  output:`n    $($text -replace "`r?`n", "`n    ")"
+    throw $Reason
 }
 
-# Runs a program, prints what it said and throws its complete output unless it ends the expected way.
+# Runs a program, prints what it said and fails the test unless it ends the expected way.
 function Assert-Success([string]$File, [string[]]$Arguments = @(), [string]$Reason = 'Expected success', [int]$TimeoutSeconds = 300) {
     $result = Invoke-Program $File $Arguments $TimeoutSeconds
-    if ($result.TimedOut -or $result.ExitCode -ne 0) { throw (Format-Failure $Reason $File $Arguments $result) }
+    if ($result.TimedOut -or $result.ExitCode -ne 0) { Stop-Test $Reason $File $Arguments $result }
     $result.Output -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host "  $_" }
 }
 function Assert-Rejected([string]$File, [string[]]$Arguments = @(), [string]$Reason = 'Expected rejection') {
     $result = Invoke-Program $File $Arguments
     # A crash is not a rejection: the tool reports refusals with small exit codes and a message.
-    if ($result.TimedOut -or $result.ExitCode -le 0 -or $result.ExitCode -gt 255 -or !$result.Output.Trim()) { throw (Format-Failure $Reason $File $Arguments $result) }
+    if ($result.TimedOut -or $result.ExitCode -le 0 -or $result.ExitCode -gt 255 -or !$result.Output.Trim()) { Stop-Test $Reason $File $Arguments $result }
     $result.Output -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host "  rejected: $_" }
 }
 
@@ -57,7 +59,7 @@ cl /nologo /W4 /WX /LD /O2 /MT payload.cpp /Fe:patch.dll
 exit /b %errorlevel%
 "@, [Text.Encoding]::ASCII)
         $result = Invoke-Program $env:COMSPEC @('/d', '/c', '.\build.cmd') 900 $folder
-        if ($result.TimedOut -or $result.ExitCode -ne 0) { throw (Format-Failure "Fixture compilation failed ($arch)" 'build.cmd' @() $result) }
+        if ($result.TimedOut -or $result.ExitCode -ne 0) { Stop-Test "Fixture compilation failed ($arch)" 'build.cmd' @() $result }
         Write-Host ('Compiled {0} fixtures in {1:N1} s' -f $arch, $result.Seconds)
     }
 }
@@ -96,6 +98,6 @@ function Test-Gui([string]$Work, [string]$Game = '') {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $arguments = @('/nologo', '/utf8output', '/codepage:65001', '/warnaserror+', '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/out:gui-smoke.exe', 'gui-smoke.cs')
     $result = Invoke-Program $compiler $arguments 300 $folder
-    if ($result.ExitCode -ne 0) { throw (Format-Failure 'gui-smoke.cs does not compile' $compiler $arguments $result) }
+    if ($result.ExitCode -ne 0) { Stop-Test 'gui-smoke.cs does not compile' $compiler $arguments $result }
     Assert-Success (Join-Path $folder 'gui-smoke.exe') (@((Join-Path $folder 'PatchFontBridge.exe')) + @($Game | Where-Object { $_ })) 'GUI smoke test failed'
 }
