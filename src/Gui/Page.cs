@@ -53,6 +53,11 @@ abstract class Page : Panel {
 
     public void ScrollToTop() { ScrollPosition = 0; }
 
+    public void Reveal(Control control) {
+        PerformLayout();
+        View.ScrollControlIntoView(control);
+    }
+
     protected override void OnLayout(LayoutEventArgs e) {
         // A hidden page is laid out when it is opened.
         if (Ui.Frozen || Main.CurrentPage != this || Width <= 0 || Height <= 0) return;

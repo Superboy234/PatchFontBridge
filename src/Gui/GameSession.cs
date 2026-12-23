@@ -11,8 +11,8 @@ enum PatchOrigin { None, Detected, Installed, User }
 enum PresetOrigin { Default, User, Game, ExistingIni }
 
 enum GamePhase {
-    Empty, NotFound, Analyzing, AnalysisFailed, NoHost, NeedsPatch, PatchRejected, Ready,
-    Waiting, Loaded, LoadFailed, Modified, HostOutdated, LegacyInstall, Interrupted
+    Empty, NotFound, Analyzing, AnalysisFailed, NoHost, NeedsPatch, PatchRejected, NeedsHost, Ready,
+    Waiting, Loaded, LoadFailed, Modified, FilesMissing, HostOutdated, LegacyInstall, Interrupted, RecordUnreadable
 }
 
 /// <summary>Everything read from disk about one game. Run on a worker thread.</summary>
@@ -100,7 +100,8 @@ sealed class GameScan {
 sealed class GameSession {
     readonly Dictionary<string, string> chosenPatches = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     FontPreset draft;
-    bool scanning, found, checkingPatch, placementChosen, presetEditedHere;
+    bool scanning, quietScan, found, checkingPatch, placementChosen, hostChosen, presetEditedHere;
+    string settingsProblem;
     int gameRevision, patchRevision;
 
     public string GameText = "", GamePath = "", PatchText = "", PatchPath = "";
@@ -166,13 +167,15 @@ sealed class GameSession {
         Placement = "root";
         OriginalMode = "bak";
         Startup = StartupMode.Entry;
-        placementChosen = presetEditedHere = false;
+        placementChosen = hostChosen = presetEditedHere = false;
+        settingsProblem = null;
     }
 
     /// <summary>Starts reading the game; pass the ticket back with the result.</summary>
     /// <param name="quiet">Keep showing the current state until the result arrives.</param>
     public int BeginScan(bool quiet) {
         scanning = !quiet;
+        quietScan = quiet;
         return ++gameRevision;
     }
 
@@ -186,19 +189,27 @@ sealed class GameSession {
         Patches = scan.Patches;
         UpdateInstall(scan.Install, scan.Record, scan.Hotkey, scan.Fingerprint);
 
-        if (!Hosts.Any(h => h.Name == Host)) {
-            Candidate installed = Record == null ? null : Hosts.FirstOrDefault(h => Same(h.Name, Record.Host));
-            Host = installed != null ? installed.Name : Hosts.Count > 0 ? Hosts[0].Name : "";
+        if (SelectedHost == null || SelectedHost.Foreign && !hostChosen) {
+            // A DLL of another mod is never chosen for the user.
+            List<Candidate> free = Hosts.Where(h => !h.Foreign).ToList();
+            Candidate installed = Record == null ? null : free.FirstOrDefault(h => Same(h.Name, Record.Host));
+            Host = installed != null ? installed.Name : free.Count > 0 ? free[0].Name : "";
         }
         // Once installed, the user's own choice is the installed patch; its original may have been renamed since.
         if (PatchOrigin != PatchOrigin.User || IsInstalledPatch(PatchPath)) AdoptPatch();
+        // The file may be there, or be another one, by now.
+        else if (PatchPath.Length > 0 && (!quietScan || PatchProblem != null)) CheckPatchAgain();
         ChoosePlacementFor(PatchPath);
-        AdoptPreset(scan.GamePreset);
+        SettingsRead(scan.GamePreset);
+        settingsProblem = scan.SettingsProblem;
         return true;
     }
 
     public void UpdateInstall(InstallState state, InstallRecord record, string hotkey, string fingerprint) {
-        if (Record == null && record != null && record.Startup != null) Startup = record.Startup.Value;
+        if (Record == null && record != null) {
+            if (record.Startup != null) Startup = record.Startup.Value;
+            if (state.Original.Length > 0) OriginalMode = state.Original;
+        }
         Install = state;
         Record = record;
         RegisteredHotkey = hotkey;
@@ -206,6 +217,11 @@ sealed class GameSession {
     }
 
     public List<Candidate> Hosts { get { return Analysis == null ? new List<Candidate>() : Analysis.Candidates; } }
+
+    public void ChooseHost(string host) {
+        Host = host;
+        hostChosen = true;
+    }
 
     public Candidate SelectedHost { get { return Hosts.FirstOrDefault(h => h.Name == Host); } }
 
@@ -234,7 +250,12 @@ sealed class GameSession {
     public bool ChoosePatch(string text) {
         if (GamePath.Length == 0) return false;
         string path = Normalize(text);
-        if (path.Length > 0 && Same(path, PatchPath)) { PatchText = text; return false; }
+        if (path.Length > 0 && Same(path, PatchPath)) {
+            PatchText = text;
+            if (PatchProblem == null) return false;
+            CheckPatchAgain();
+            return true;
+        }
         bool empty = (text ?? "").Trim().Length == 0;
         SetPatch(path, empty ? PatchOrigin.None : PatchOrigin.User, "");
         PatchText = text ?? "";
@@ -245,6 +266,11 @@ sealed class GameSession {
         }
         ChoosePlacementFor(path);
         return true;
+    }
+
+    void CheckPatchAgain() {
+        patchRevision++;
+        checkingPatch = true;
     }
 
     /// <summary>Patches found near the game, except the one in use.</summary>
@@ -260,6 +286,7 @@ sealed class GameSession {
         PatchProblem = problem;
         // A refused file is not worth coming back to; the next visit searches again.
         if (problem != null) chosenPatches.Remove(GamePath);
+        else chosenPatches[GamePath] = PatchPath;
         return true;
     }
 
@@ -295,7 +322,9 @@ sealed class GameSession {
 
     // ---- Font settings ----------------------------------------------------------------------
 
-    void AdoptPreset(FontPreset fromGame) {
+    /// <summary>Shows what the game has now, unless the user is editing. The menu in the game changes it as well.</summary>
+    public void SettingsRead(FontPreset fromGame) {
+        settingsProblem = null;
         if (presetEditedHere) return;
         if (Install.Installed && fromGame != null) SetPreset(fromGame, PresetOrigin.Game);
         else if (draft != null) SetPreset(draft, PresetOrigin.User);
@@ -344,9 +373,11 @@ sealed class GameSession {
 
     public string PresetProblem {
         get {
+            // Otherwise the settings shown instead of them would replace the ones in the file.
+            if (settingsProblem != null) return L.T("暫時讀不到遊戲的 FontHook.ini，讀到之後才能繼續：", "The game's FontHook.ini cannot be read right now; this has to work before you can go on: ") + settingsProblem;
             try { Preset.Validate(); }
             catch (Exception e) { return e.Message; }
-            return Preset.OverrideFont && Preset.Face.Length == 0 ? L.T("請選擇字型。", "Choose a font.") : null;
+            return null;
         }
     }
 
@@ -360,20 +391,23 @@ sealed class GameSession {
             if (Install.Installed) return InstalledPhase;
             if (Analysis == null) return GamePhase.AnalysisFailed;
             if (Hosts.Count == 0) return GamePhase.NoHost;
-            if (PatchProblem != null) return GamePhase.PatchRejected;
+            if (PatchProblem != null && !checkingPatch) return GamePhase.PatchRejected;
             if (PatchPath.Length == 0) return GamePhase.NeedsPatch;
-            return checkingPatch ? GamePhase.Analyzing : GamePhase.Ready;
+            if (checkingPatch) return GamePhase.Analyzing;
+            return SelectedHost == null ? GamePhase.NeedsHost : GamePhase.Ready;
         }
     }
 
     GamePhase InstalledPhase {
         get {
-            if (Record != null && Record.Pending) return GamePhase.Interrupted;
-            if (Record != null && Record.Legacy) return GamePhase.LegacyInstall;
+            if (Record == null) return GamePhase.RecordUnreadable;
+            if (Record.Pending) return GamePhase.Interrupted;
+            if (Record.Legacy) return GamePhase.LegacyInstall;
             if (Install.Modified.Count > 0) return GamePhase.Modified;
+            if (Record.Missing.Count > 0) return GamePhase.FilesMissing;
             if (Install.HostOutdated) return GamePhase.HostOutdated;
             if (Install.Loaded) return GamePhase.Loaded;
-            return Record != null && Record.LastRun != null ? GamePhase.LoadFailed : GamePhase.Waiting;
+            return Record.LastRun != null ? GamePhase.LoadFailed : GamePhase.Waiting;
         }
     }
 
@@ -381,7 +415,7 @@ sealed class GameSession {
     public bool CanInstall {
         get {
             if (scanning || !found || checkingPatch || PatchProblem != null || PatchPath.Length == 0 || SelectedHost == null || PresetProblem != null) return false;
-            return !Install.Installed || !NeedsRestore;
+            return !Install.Installed || !NeedsRestore && Phase != GamePhase.RecordUnreadable;
         }
     }
 
