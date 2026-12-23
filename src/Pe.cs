@@ -44,7 +44,7 @@ sealed class Pe {
     readonly uint headerSize, exportRva, exportSize, importRva, delayImportRva;
     int workLeft = WorkLimit;
 
-    public Pe(string path) : this(null, Path.GetFullPath(path), new FileInfo(path).Length) {}
+    public Pe(string path) : this(null, Path.GetFullPath(path), LengthOf(path)) {}
 
     public Pe(byte[] data, string label) : this(data, label, data.Length) {}
 
@@ -83,8 +83,11 @@ sealed class Pe {
             uint raw = FileU32(entry + 20), rawSize = FileU32(entry + 16);
             // The loader rounds the file offset down to a sector for normally aligned images.
             if (sectionAlignment >= 0x1000) raw &= ~0x1FFu;
+            // It maps whole pages of the virtual size, however much data the file has for the section.
+            uint mapped = FileU32(entry + 8), alignment = Math.Max(sectionAlignment, 0x1000);
+            if (mapped == 0) mapped = rawSize;
             sections.Add(new Section {
-                Va = FileU32(entry + 12), Size = Math.Max(FileU32(entry + 8), rawSize),
+                Va = FileU32(entry + 12), Size = (uint)Math.Min(uint.MaxValue, (mapped + (ulong)alignment - 1) / alignment * alignment),
                 RawSize = rawSize, Raw = raw, Flags = FileU32(entry + 36)
             });
         }
@@ -239,16 +242,25 @@ sealed class Pe {
         return page[position];
     }
 
+    static long LengthOf(string path) {
+        long result = 0;
+        FileOps.Retry(path, () => { using (var file = FileOps.Open(path)) result = file.Length; });
+        return result;
+    }
+
     byte[] LoadPage(long index) {
         if (pages.Count >= MaxCachedPages) pages.Clear();
         long start = index * PageSize;
         var page = new byte[(int)Math.Min(PageSize, length - start)];
         int filled = 0;
-        using (var file = new FileStream(PathName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-            file.Position = start;
-            int read;
-            while (filled < page.Length && (read = file.Read(page, filled, page.Length - filled)) > 0) filled += read;
-        }
+        FileOps.Retry(PathName, () => {
+            using (var file = FileOps.Open(PathName)) {
+                file.Position = start;
+                filled = 0;
+                int read;
+                while (filled < page.Length && (read = file.Read(page, filled, page.Length - filled)) > 0) filled += read;
+            }
+        });
         if (filled < page.Length) Array.Resize(ref page, filled);
         pages[index] = page;
         return page;

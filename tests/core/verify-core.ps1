@@ -168,6 +168,15 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         }
     } else { Skip 'analysis: delay-loaded hosts' 'Pe.DelayImports is not in this build' }
 
+    Test 'analysis: a game of more than 2 GB' {
+        $root = NewGame 'large'; $exe = Exe $root
+        & "$env:SystemRoot\System32\fsutil.exe" sparse setflag $exe | Out-Null
+        $file = [IO.File]::OpenWrite($exe); $file.SetLength(2200MB); $file.Dispose()
+        $a = PfbJson @('analyze', $exe)
+        Assert (@($a.candidates | ForEach-Object { $_.name }) -contains 'version.dll') "version.dll was not found: $a"
+        Remove-Item -LiteralPath $exe
+    }
+
     Test 'analysis: an unusable system DLL is explained' {
         $why = $core.GetMethod('WhyNot', $static)
         $system = Join-Path $env:WINDIR $(if ([Environment]::Is64BitOperatingSystem) { 'SysWOW64' } else { 'System32' })
@@ -314,7 +323,8 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         $root = NewGame 'lost'; $exe = Exe $root
         Pfb 0 @('install', $exe, '--original', 'delete')
         Get-ChildItem (Join-Path $root '.WinmmProxyMaker\backups') -Recurse -Filter '*.bin' | Remove-Item
-        Assert ((@((PfbJson @('status', $exe)).lost) -join '|') -eq (Join-Path $root 'winmm.dll')) 'The status does not name exactly the lost original'
+        $lost = @((PfbJson @('status', $exe)).lost | Sort-Object) -join '|'
+        Assert ($lost -eq ((Join-Path $root 'FontHook.ini') + '|' + (Join-Path $root 'winmm.dll'))) "The status names other lost originals: $lost"
         $refused = (Pfb 1 @('restore', $exe)).Err
         Assert ($refused.Contains((Join-Path $root 'winmm.dll')) -and !$refused.Contains((Patch $root))) 'The lost originals are not named correctly'
         Pfb 0 @('restore', $exe, '--force')
@@ -481,6 +491,20 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         }
     }
     if (!$LegacyCli) { Skip 'update from release' 'no -LegacyCli given' }
+
+    if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Test 'an administrator prepares the log for games started normally' {
+            $root = NewGame 'elevated'; $exe = Exe $root; $before = Tree $root
+            Pfb 0 @('install', $exe)
+            $log = Join-Path $root 'version.dll.proxy.log'
+            $rules = (Get-Acl -LiteralPath $log).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            Assert ($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' -and !$_.IsInherited -and $_.FileSystemRights.HasFlag([Security.AccessControl.FileSystemRights]::Modify) }) 'Users may not write the log'
+            $state = PfbJson @('status', $exe)
+            Assert (!$state.loaded -and $state.reason -like 'Start the game once*') "The empty log counts as a result: $($state.reason)"
+            Pfb 0 @('restore', $exe)
+            Assert ((Tree $root) -eq $before) 'Restoring left something behind'
+        }
+    } else { Skip 'an administrator prepares the log for games started normally' 'needs an administrator' }
 
     Test 'load log' {
         $read = $integration.GetMethod('ReadLoadResult', $static)

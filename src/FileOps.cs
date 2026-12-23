@@ -78,7 +78,7 @@ static class FileOps {
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
 
-    static FileStream Open(string path) {
+    public static FileStream Open(string path) {
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 

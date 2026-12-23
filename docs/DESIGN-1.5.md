@@ -47,6 +47,10 @@
 
 代理若是在執行期間才被 `LoadLibrary` 載入，`Entry` 會退回 `Deferred`。
 
+`Entry` 不會另外開執行緒。每條新執行緒都會先執行 EXE 的 TLS callback，而進入點之前遊戲的 CRT 還沒準備好，含有 `thread_local` 物件的遊戲會因此當掉。
+
+平常執行行程初始化的就是主執行緒。若啟動遊戲的程式先讓另一條執行緒開跑，補丁會在那條執行緒上載入。
+
 ## 相容承諾
 
 - `.WinmmProxyMaker/`、`install.xml` 的 `Format="2"`、1.1 至 1.4 的安裝都必須能還原與更新。

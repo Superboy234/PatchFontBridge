@@ -1,6 +1,7 @@
 // Stand-in for a game that imports version.dll. Arguments: the expected startup mode.
 #include <windows.h>
 #include <stdio.h>
+#include <string>
 #include <vector>
 
 #ifdef ALERTABLE
@@ -8,6 +9,22 @@ extern "C" __declspec(dllimport) void LockerAnchor();
 #endif
 
 static wchar_t gPatchThreadAtEntry[16];
+
+// Counts the threads that ran code of this program. Before the entry point nothing is ready for that.
+static volatile LONG gThreads;
+static void NTAPI OnThread(PVOID, DWORD reason, PVOID) { if (reason == DLL_THREAD_ATTACH) InterlockedIncrement(&gThreads); }
+#pragma section(".CRT$XLB", read)
+extern "C" __declspec(allocate(".CRT$XLB")) const PIMAGE_TLS_CALLBACK gThreadCallback = OnThread;
+#ifdef _WIN64
+#pragma comment(linker, "/INCLUDE:_tls_used /INCLUDE:gThreadCallback")
+#else
+#pragma comment(linker, "/INCLUDE:__tls_used /INCLUDE:_gThreadCallback")
+#endif
+
+#ifdef THREAD_LOCAL
+// Constructed on every new thread, on the heap of the C runtime.
+static thread_local std::string gName("long enough to need the heap, on every thread of the program");
+#endif
 
 extern "C" int wmainCRTStartup();
 
@@ -56,5 +73,9 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 0; i < 6000 && GetFileAttributesW(argv[2]) == INVALID_FILE_ATTRIBUTES; ++i) Sleep(10);
         Sleep(50);
     }
+    if (!wcscmp(mode, L"entry") && gThreads) return 17;
+#ifdef THREAD_LOCAL
+    if (gName.size() < 20) return 18;
+#endif
     return 0;
 }

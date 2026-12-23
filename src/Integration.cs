@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -140,6 +142,7 @@ static class Integration {
             throw;
         }
         log(L.T("安裝完成：漢化代理與 SimpleFontHook ", "Installed the patch proxy and SimpleFontHook ") + (string)m.Attribute("Architecture") + "\n" + L.T("備份：", "Backup: ") + backup);
+        PrepareLog(ProxyLog(root, record));
         CleanUp(root, package, backup);
     }
 
@@ -384,6 +387,25 @@ static class Integration {
         return folder == "dll" ? "dll" : folder == "漢化補丁" ? "translation" : "patch";
     }
 
+    static string ProxyLog(string root, Installation r) { return PathGuard.Child(root, r.Text("PrimaryProxy")) + ".proxy.log"; }
+
+    /// <summary>
+    /// An administrator can install into folders where a game started normally may not create files, such as Program Files.
+    /// The proxy could then never report a result. So the empty log is put there, writable for everyone who uses the computer.
+    /// </summary>
+    static void PrepareLog(string log) {
+        try {
+            using (var user = WindowsIdentity.GetCurrent())
+                if (File.Exists(log) || !new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) return;
+            FileOps.Write(log, new byte[0]);
+            FileSecurity access = File.GetAccessControl(log);
+            access.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.Modify, AccessControlType.Allow));
+            File.SetAccessControl(log, access);
+            // Older than the installation: the game has not run yet.
+            File.SetLastWriteTimeUtc(log, DateTime.UtcNow.AddDays(-1));
+        } catch (SystemException) { }   // Only the report depends on it, and not every file system has permissions.
+    }
+
     static bool CheckLoaded(Installation r, out string reason) {
         if (r.Pending) {
             reason = L.T("上次安裝中斷，請按還原，或重新安裝以更新。", "The last installation was interrupted; restore it or install again.");
@@ -399,7 +421,7 @@ static class Integration {
             reason = L.T("安裝的 DLL 遺失或已變更：", "Installed DLLs are missing or changed: ") + string.Join(", ", broken);
             return false;
         }
-        string log = PathGuard.Child(r.Root, r.Text("PrimaryProxy")) + ".proxy.log";
+        string log = ProxyLog(r.Root, r);
         if (!File.Exists(log) || File.GetLastWriteTimeUtc(log) < r.InstalledAt.Value) {
             reason = L.T("等待啟動遊戲以確認載入", "Start the game once to confirm that it loads");
             return false;

@@ -39,6 +39,7 @@ static class GuiDriver {
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern int GetGuiResources(IntPtr process, int kind);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, ref Rect lParam);
 
@@ -215,8 +216,6 @@ static class GuiDriver {
         if (Directory.Exists(settings)) Directory.Delete(settings, true);
         var form = (Form)Activator.CreateInstance(T("MainForm"), true);
         form.ShowInTaskbar = false;
-        // Otherwise Windows limits the window to the screen, and pictures of 192 DPI need more than that.
-        form.MaximumSize = new Size(8000, 8000);
         form.Show();
         Pump(50);
         return form;
@@ -1093,13 +1092,20 @@ static class GuiDriver {
 
     // ---- Looks ------------------------------------------------------------------------------
 
+    /// <summary>Also makes windows larger than the screen, which Windows otherwise prevents: the pictures must not depend on the computer.</summary>
+    static void SetClientSize(Form form, int width, int height) {
+        const uint NoMove = 2, NoZOrder = 4, NoActivate = 0x10, NoSendChanging = 0x400;
+        SetWindowPos(form.Handle, IntPtr.Zero, 0, 0, width + form.Width - form.ClientSize.Width, height + form.Height - form.ClientSize.Height, NoMove | NoZOrder | NoActivate | NoSendChanging);
+        if (form.ClientSize != new Size(width, height)) throw new InvalidOperationException("The window has " + form.ClientSize + " instead of " + new Size(width, height));
+    }
+
     static void SetDpi(Form form, int dpi, int width, int height) {
         const int DpiChanged = 0x02E0;
         // The same message Windows sends when the window moves to a monitor with another scale.
         int w = width * dpi / 96, h = height * dpi / 96;
         var suggested = new Rect { Left = 0, Top = 0, Right = w + form.Width - form.ClientSize.Width, Bottom = h + form.Height - form.ClientSize.Height };
         SendMessage(form.Handle, DpiChanged, new IntPtr(dpi << 16 | dpi), ref suggested);
-        form.ClientSize = new Size(w, h);
+        SetClientSize(form, w, h);
         Application.DoEvents();
     }
 
@@ -1117,7 +1123,11 @@ static class GuiDriver {
         using (var whole = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppArgb)) {
             form.DrawToBitmap(whole, new Rectangle(Point.Empty, form.Size));
             Point origin = form.PointToScreen(Point.Empty);
-            return whole.Clone(new Rectangle(origin.X - form.Left, origin.Y - form.Top, form.ClientSize.Width, form.ClientSize.Height), PixelFormat.Format24bppRgb);
+            var client = new Rectangle(origin.X - form.Left, origin.Y - form.Top, form.ClientSize.Width, form.ClientSize.Height);
+            // Clone would only say "out of memory".
+            if (!new Rectangle(Point.Empty, whole.Size).Contains(client))
+                throw new InvalidOperationException("The window " + form.Bounds + " does not contain its client area " + client + "; limits " + form.MinimumSize + " to " + form.MaximumSize + ", state " + form.WindowState + ", screen " + Screen.FromControl(form));
+            return whole.Clone(client, PixelFormat.Format24bppRgb);
         }
     }
 
@@ -1209,11 +1219,11 @@ static class GuiDriver {
                         Render(form, (page == 1 ? "font-" : "help-") + suffix); pictures++;
                     }
                     // The smallest window the tool allows.
-                    form.ClientSize = new Size(624 * dpi / 96, 442 * dpi / 96);
+                    SetClientSize(form, 624 * dpi / 96, 442 * dpi / 96);
                     foreach (int page in new[] { 0, 1, 2 }) { SelectPage(form, page); problems.AddRange(Clipped(form).Select(p => "small page " + page + ": " + p)); if (dark && dpi == 96) { Render(form, "small-" + page + "-" + suffix); pictures++; } }
                     Set(Get(form, "preferences"), "Mini", true);
                     Call(form, "Rebuild");
-                    form.ClientSize = new Size(620 * dpi / 96, 460 * dpi / 96);
+                    SetClientSize(form, 620 * dpi / 96, 460 * dpi / 96);
                     SelectPage(form, 0);
                     foreach (string state in new[] { "Ready", "Error", "LoadFailed" }) { Show(form, state); problems.AddRange(Clipped(form).Select(p => "mini " + state + ": " + p)); if (state != "LoadFailed") { Render(form, "mini-" + state.ToLowerInvariant() + "-" + suffix); pictures++; } }
                     Set(Get(form, "preferences"), "Mini", false);
@@ -1318,7 +1328,7 @@ static class GuiDriver {
                 Shot(form, "help-dark" + suffix);
                 Set(Get(form, "preferences"), "Mini", true);
                 Call(form, "Rebuild");
-                form.ClientSize = new Size(620, 460);
+                SetClientSize(form, 620, 460);
                 Show(form, "Loaded");
                 Neutralize(form);
                 SelectPage(form, 0);
