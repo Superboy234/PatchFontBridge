@@ -213,6 +213,8 @@ static class GuiDriver {
         if (Directory.Exists(settings)) Directory.Delete(settings, true);
         var form = (Form)Activator.CreateInstance(T("MainForm"), true);
         form.ShowInTaskbar = false;
+        // Otherwise Windows limits the window to the screen, and pictures of 192 DPI need more than that.
+        form.MaximumSize = new Size(8000, 8000);
         form.Show();
         Pump(50);
         return form;
@@ -426,7 +428,7 @@ static class GuiDriver {
         }
         Close(form);
         form = (Form)Activator.CreateInstance(T("MainForm"), true);
-        Same("zh", Get(form, "settings.Language"), "the chosen language is saved");
+        Same("zh", Get(form, "preferences.Language"), "the chosen language is saved");
         Same(3, ((IList)Get(form, "preferences.Games")).Count, "the recent games are saved");
         form.Dispose();
     }
@@ -471,7 +473,7 @@ static class GuiDriver {
         Check(Until(() => review != null && Settled(form), 60), "the review opens");
         Check(review.Contains(patchB) && !review.Contains(patchA), "it shows the full path of B's patch and nothing of A");
         Check(review.Contains(root), "it shows the target folder");
-        foreach (string part in new[] { "version.dll", @"dll\version.dll", "translation_patch_", "winmm.dll", "FontHook.ini", "winmm.dll.bak", "進入點前", "Ctrl+Alt+F10" }) Check(review.Contains(part), "it lists " + part);
+        foreach (string part in new[] { "version.dll", @"dll\translation_patch_", "winmm.dll", "FontHook.ini", "winmm.dll.bak", "進入點前", "Ctrl+Alt+F10" }) Check(review.Contains(part), "it lists " + part);
         Same(before, Snapshot(root), "cancelling changes nothing on disk");
 
         string planned = null;
@@ -623,6 +625,14 @@ static class GuiDriver {
         Same("備份後還原", Get(content, "Confirm"), "the button says what happens");
         Check(((string)Get(content, "Warning")).Contains("1 個檔案"), "the warning counts the files");
         Same(true, Get(content, "Danger"), "Enter does not confirm it");
+
+        Title("Restore with a lost backup");
+        install = InstallState(false, "", false);
+        ((IList)Get(install, "Lost")).Add(Path.Combine(Path.GetDirectoryName(gameA), "winmm.dll"));
+        content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), install);
+        Check(((string)Get(content, "Warning")).Contains("1 個原檔的備份"), "the warning says that a backup is gone");
+        object plan = CallStatic("InstallPlan", "ForRestore", Record(gameA, patchA, false), install);
+        Check(((IList)Get(plan, "Items")).Cast<object>().Any(i => Get(i, "Action").ToString() == "Keep" && (string)Get(i, "Path") == "winmm.dll"), "the list says that the file stays");
     }
 
     // ---- Keyboard, drag and drop, resources -------------------------------------------------

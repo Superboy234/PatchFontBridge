@@ -204,6 +204,8 @@ static class Integration {
         return modified;
     }
 
+    static bool NeedsOriginal(InstalledFile f) { return f.Existed && !(File.Exists(f.Target) && f.IsOriginal(FileOps.Hash(f.Target))); }
+
     /// <summary>The original bytes: from the backup, the visible .bak, or an installed copy of the same file. Null when all are gone.</summary>
     static byte[] OriginalBytes(Installation r, InstalledFile f) {
         var copies = new[] { f.BackupFile, f.Visible }.Concat(r.Files.Where(o => !o.Retired && o.InstalledHash == f.OriginalHash).Select(o => o.Target));
@@ -225,7 +227,7 @@ static class Integration {
         if (modified.Count > 0 && !force) throw new ModifiedFilesException(modified);
         var originals = new Dictionary<InstalledFile, byte[]>();
         var lost = new List<string>();
-        foreach (var f in r.Files.Where(f => f.Existed && !(File.Exists(f.Target) && f.IsOriginal(FileOps.Hash(f.Target))))) {
+        foreach (var f in r.Files.Where(NeedsOriginal)) {
             byte[] bytes = OriginalBytes(r, f);
             if (bytes == null) lost.Add(f.Target); else originals.Add(f, bytes);
         }
@@ -369,6 +371,7 @@ static class Integration {
             s.Startup = r.Text("Startup");
             s.Original = r.Text("OriginalMode");
             s.Modified = ModifiedFiles(r);
+            s.Lost = r.Files.Where(f => NeedsOriginal(f) && OriginalBytes(r, f) == null).Select(f => f.Target).ToList();
             string system = s.Host.Length > 0 && r.Text("SystemHash").Length > 0 ? Core.SystemPath(s.Host, r.Text("Architecture") == "x64" ? (ushort)0x8664 : (ushort)0x14c) : null;
             s.HostOutdated = system != null && File.Exists(system) && FileOps.Hash(system) != r.Text("SystemHash");
             s.Loaded = CheckLoaded(r, out s.Reason);

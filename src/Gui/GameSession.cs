@@ -384,7 +384,7 @@ sealed class GameSession {
         if (!CanInstall) throw new InvalidOperationException(L.T("還不能安裝。", "Not ready to install."));
         return new InstallRequest {
             Game = GamePath, Patch = PatchPath, PatchOrigin = PatchOrigin, Host = Host, HostEvidence = SelectedHost.Evidence, Placement = Placement, OriginalMode = OriginalMode,
-            Startup = Startup, Preset = Copy(Preset), Record = Record
+            Startup = Startup, Preset = Copy(Preset), Record = Record, Lost = Install.Lost.ToList()
         };
     }
 }

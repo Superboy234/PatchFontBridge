@@ -173,9 +173,10 @@ sealed partial class MainForm {
             return;
         }
         if (!Confirm(ReviewContent.ForRestore(path, record, state))) return;
-        bool force = state.Modified.Count > 0;
+        bool force = state.Modified.Count + state.Lost.Count > 0;
         if (await Work(L.T("正在還原…", "Restoring…"), () => Integration.Restore(state.Marker, WriteLog, force)))
-            Tell(Tone.Success, L.T("已還原", "Restored"), L.T("遊戲資料夾回到安裝前的狀態。", "The game folder is back to its state before the installation."));
+            if (state.Lost.Count > 0) Tell(Tone.Warning, L.T("已還原，但有檔案沒有備份", "Restored, except for files without a backup"), L.T("這些檔案保留原本的內容，請用原來的補丁或遊戲檔案取代：", "These files were left as they are; replace them with the files of the patch or the game:") + "\n" + string.Join("\n", state.Lost));
+            else Tell(Tone.Success, L.T("已還原", "Restored"), L.T("遊戲資料夾回到安裝前的狀態。", "The game folder is back to its state before the installation."));
         await Scan(true);
     }
 

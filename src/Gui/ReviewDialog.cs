@@ -50,6 +50,7 @@ sealed class ReviewContent {
             Intro = L.T("會移除本工具安裝的檔案，並放回安裝前的原檔。請先關閉遊戲。", "The files this tool installed are removed and the originals return. Close the game first.")
         };
         if (modified) c.Warning = L.T("有 " + state.Modified.Count + " 個檔案在安裝後被改過。繼續的話，會先把它們備份到 .WinmmProxyMaker\\backups，再還原。", (state.Modified.Count == 1 ? "1 file was" : state.Modified.Count + " files were") + " changed after the installation. If you continue, they are first backed up to .WinmmProxyMaker\\backups, then restored.");
+        if (state.Lost.Count > 0) c.Warning += (modified ? "\n" : "") + L.T("有 " + state.Lost.Count + " 個原檔的備份不見了，無法放回。繼續的話，這些檔案會保留目前的內容，其餘照常還原。", "The backup of " + (state.Lost.Count == 1 ? "1 original file" : state.Lost.Count + " original files") + " is gone. If you continue, those files stay as they are now and everything else is restored.");
         string root = System.IO.Path.GetDirectoryName(game);
         c.Path(L.T("遊戲資料夾", "Game folder"), root);
         if (modified) c.Files(L.T("被改過的檔案", "Changed files"), state.Modified.Select(m => new PlanItem { Action = FileAction.Update, Path = Relative(m, root), Note = L.T("目前的內容會先備份", "The current content is backed up first") }));

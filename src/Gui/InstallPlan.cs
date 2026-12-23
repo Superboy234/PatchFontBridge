@@ -19,6 +19,8 @@ sealed class InstallRequest {
     public StartupMode Startup;
     public FontPreset Preset;
     public InstallRecord Record;
+    /// <summary>Files the update could not put back first, because their backup is gone.</summary>
+    public List<string> Lost = new List<string>();
 
     public bool IsUpdate { get { return Record != null; } }
     public string Root { get { return Path.GetDirectoryName(Game); } }
@@ -63,6 +65,8 @@ sealed class InstallPlan {
         string folder = r.Folder, bits = "";
         try { bits = GameScan.Bits(new Pe(r.Game)); }
         catch (Exception e) { plan.Blocker = e.Message; }
+        if (r.Lost.Count > 0)
+            plan.Blocker = L.T("更新會先還原，但這些原檔的備份不見了。請先按「還原」，確認後再重新安裝：", "An update restores first, but the backup of these original files is gone. Choose Restore, confirm it, and install again:") + "\n" + string.Join("\n", r.Lost);
 
         var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         targets["winmm.dll"] = "SimpleFontHook" + L.T("（" + bits + "）", " (" + bits + ")");
@@ -136,6 +140,10 @@ sealed class InstallPlan {
     public static InstallPlan ForRestore(InstallRecord record, InstallState state) {
         var plan = new InstallPlan();
         foreach (RecordedFile file in record.Files) {
+            if (state.Lost.Any(l => Same(l, file.Target))) {
+                plan.Add(FileAction.Keep, file.Relative, L.T("備份遺失，保留目前的檔案", "Its backup is gone, so the present file stays"));
+                continue;
+            }
             bool modified = state.Modified.Any(m => Same(m, file.Target));
             string note = modified ? L.T("安裝後被改過，會先備份", "Changed after the installation; backed up first") : file.Existed ? L.T("放回安裝前的檔案", "The file from before the installation returns") : file.Role;
             plan.Add(file.Existed ? FileAction.Restore : FileAction.Remove, file.Relative, note);

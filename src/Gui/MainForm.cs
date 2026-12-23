@@ -28,7 +28,6 @@ sealed partial class MainForm : Form {
 
     readonly GameSession session = new GameSession();
     readonly Preferences preferences = Preferences.Load();
-    readonly GuiSettings settings = GuiSettings.Load();
     readonly Timer debounce = new Timer { Interval = 400 }, poll = new Timer();
     readonly StringBuilder logText = new StringBuilder();
     UiContext ui;
@@ -45,7 +44,6 @@ sealed partial class MainForm : Form {
 
     public MainForm() {
         using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) dpi = (int)Math.Round(screen.DpiX);
-        if (settings.Language.Length > 0 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PFB_LANG"))) L.English = settings.Language == "en";
         AutoScaleMode = AutoScaleMode.None;
         Text = AppInfo.Name + " " + AppInfo.Version;
         DoubleBuffered = true;
@@ -174,8 +172,7 @@ sealed partial class MainForm : Form {
 
     void SwitchLanguage() {
         L.English = !L.English;
-        settings.Language = L.English ? "en" : "zh";
-        settings.Save();
+        preferences.Language = L.English ? "en" : "zh";
         // Texts made by the analysis are in the old language.
         if (session.IsSettled && !Busy) StartScan(true);
     }
@@ -281,27 +278,27 @@ sealed partial class MainForm : Form {
     // ---- Window size, DPI and system colours ------------------------------------------------
 
     Size WindowSize() {
-        Size size = Mini ? MiniSize : settings.Window.Width > 0 ? settings.Window.Size : FullSize;
+        Size size = Mini ? MiniSize : preferences.Window.Width > 0 ? preferences.Window.Size : FullSize;
         return new Size(ui.S(size.Width), ui.S(size.Height));
     }
 
     void PlaceWindow() {
         ClientSize = WindowSize();
-        Point saved = settings.Window.Location;
-        bool onScreen = settings.Window.Width > 0 && Screen.AllScreens.Any(s => s.WorkingArea.Contains(saved.X + ui.S(60), saved.Y + ui.S(10)));
+        Point saved = preferences.Window.Location;
+        bool onScreen = preferences.Window.Width > 0 && Screen.AllScreens.Any(s => s.WorkingArea.Contains(saved.X + ui.S(60), saved.Y + ui.S(10)));
         StartPosition = onScreen ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
         if (onScreen) Location = saved;
-        if (settings.Maximized && !Mini) WindowState = FormWindowState.Maximized;
+        if (preferences.Maximized && !Mini) WindowState = FormWindowState.Maximized;
         LimitWindow();
     }
 
     void RememberWindow() {
         Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         int frameWidth = WindowState == FormWindowState.Normal ? Width - ClientSize.Width : 0, frameHeight = WindowState == FormWindowState.Normal ? Height - ClientSize.Height : 0;
-        settings.Maximized = !Mini && WindowState == FormWindowState.Maximized;
-        Size size = Mini ? (settings.Window.Width > 0 ? settings.Window.Size : FullSize)
+        preferences.Maximized = !Mini && WindowState == FormWindowState.Maximized;
+        Size size = Mini ? (preferences.Window.Width > 0 ? preferences.Window.Size : FullSize)
             : new Size((int)Math.Round((bounds.Width - frameWidth) * 96.0 / dpi), (int)Math.Round((bounds.Height - frameHeight) * 96.0 / dpi));
-        settings.Window = new Rectangle(bounds.Location, size);
+        preferences.Window = new Rectangle(bounds.Location, size);
     }
 
     /// <summary>Keeps the window usable but never larger than the screen it is on.</summary>
@@ -367,7 +364,6 @@ sealed partial class MainForm : Form {
             return;
         }
         RememberWindow();
-        settings.Save();
         preferences.Save();
         debounce.Stop();
         poll.Stop();

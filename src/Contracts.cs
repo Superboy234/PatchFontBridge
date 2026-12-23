@@ -30,8 +30,10 @@ sealed class InstallState {
     /// <summary>Human-readable status in the current UI language.</summary>
     public string Reason = "";
     public string Version = "", SourcePatch = "", Marker = "";
-    /// <summary>Installed files whose bytes no longer match the install record (full paths). A restore needs force exactly when this is not empty.</summary>
+    /// <summary>Installed files whose bytes no longer match the install record (full paths). A restore needs force when this is not empty.</summary>
     public List<string> Modified = new List<string>();
+    /// <summary>Replaced files whose backup is gone (full paths). A restore needs force and leaves these as they are now.</summary>
+    public List<string> Lost = new List<string>();
     /// <summary>The installed proxy was generated for a different build of the system DLL.</summary>
     public bool HostOutdated;
     /// <summary>The installation was interrupted; it has to be restored or installed again.</summary>

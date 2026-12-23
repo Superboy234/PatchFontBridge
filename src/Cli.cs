@@ -273,7 +273,7 @@ Exit codes: 0 success, 1 failure, 2 wrong usage.").Replace("\r\n", "\n");
         return new Dictionary<string, object> {
             { "game", game }, { "installed", s.Installed }, { "loaded", s.Loaded }, { "pending", s.Pending }, { "reason", s.Reason },
             { "version", s.Version }, { "host", s.Host }, { "placement", s.Placement }, { "startup", s.Startup }, { "sourcePatch", s.SourcePatch },
-            { "marker", s.Installed ? s.Marker : "" }, { "modified", s.Modified }, { "hostOutdated", s.HostOutdated }
+            { "marker", s.Installed ? s.Marker : "" }, { "modified", s.Modified }, { "lost", s.Lost }, { "hostOutdated", s.HostOutdated }
         };
     }
 
@@ -286,6 +286,7 @@ Exit codes: 0 success, 1 failure, 2 wrong usage.").Replace("\r\n", "\n");
             Console.WriteLine(s.Reason);
             if (s.Installed) Console.WriteLine(L.T("版本：", "Version: ") + s.Version + L.T("；入口：", "; host: ") + s.Host);
             if (s.Modified.Count > 0) Console.WriteLine(L.T("安裝後被改過的檔案：", "Files changed after the installation:") + "\n- " + string.Join("\n- ", s.Modified));
+            if (s.Lost.Count > 0) Console.WriteLine(L.T("備份遺失、無法還原的檔案：", "Files that cannot be restored because their backup is gone:") + "\n- " + string.Join("\n- ", s.Lost));
             if (s.HostOutdated) Console.WriteLine(L.T("Windows 已更新 " + s.Host + "，建議重新執行 install 更新代理。", "Windows updated " + s.Host + "; run install again to refresh the proxy."));
         }
         return s.Loaded ? Ok : Failed;
