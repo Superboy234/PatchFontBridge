@@ -22,4 +22,4 @@ $inputs = [ordered]@{
     templateToolset = $TemplateToolset
     binaries = @($binaries)
 }
-[IO.File]::WriteAllText($file, ($inputs | ConvertTo-Json -Depth 4) + "`n")
+[IO.File]::WriteAllText($file, ($inputs | ConvertTo-Json -Depth 4).Replace("`r`n", "`n") + "`n")

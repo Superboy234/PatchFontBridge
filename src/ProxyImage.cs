@@ -28,7 +28,7 @@ static class ProxyImage {
             byte[] bytes;
             if (templates.TryGetValue(machine, out bytes)) return bytes;
             string arch = machine == 0x14C ? "x86" : "x64";
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("proxy." + arch)) {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("proxy." + arch + ".proxy.dll")) {
                 if (stream == null) throw new InvalidDataException(L.T("程式缺少代理範本：", "This build has no proxy template for ") + arch);
                 using (var buffer = new MemoryStream()) {
                     stream.CopyTo(buffer);
