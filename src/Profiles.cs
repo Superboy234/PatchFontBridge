@@ -78,16 +78,24 @@ sealed class IniText {
 }
 
 sealed class FontPreset {
+    /// <summary>What the menu in the game allows.</summary>
+    public const int MinSpacing = -20, MaxSpacing = 60;
+    const int MaxFace = 31;
+    /// <summary>Everything that makes SimpleFontHook change the font.</summary>
+    static readonly string[] switches = { "EnableFaceNameReplace", "EnableCharsetReplace", "EnableFontHeightScale", "EnableFontWidthScale",
+        "EnableFontCharSpacing", "EnableFontVerticalMetrics", "EnableFontLineSpacing", "EnableFontWeight" };
+
+    /// <summary>Empty when only size and style change.</summary>
     public string Face = "Microsoft YaHei";
     public int Height = 100, Width = 100, Spacing = 0, Charset = -1, Vk = 121, Modifiers = 3;
     public bool Bold = false, OverrideFont = false;
 
     public void Validate() {
-        if (Face.Length > 31 || Face.Contains("\n") || Face.Contains("\r"))
+        if (Face.Length > MaxFace || Face.Contains("\n") || Face.Contains("\r"))
             throw new Exception(L.T("字型名稱最多 31 個字元。", "A font name has at most 31 characters."));
-        if (Height < 50 || Height > 200 || Width < 50 || Width > 200 || Spacing < -10 || Spacing > 30 || Vk < 1 || Vk > 255 || (Modifiers & ~15) != 0)
+        if (Height < 50 || Height > 200 || Width < 50 || Width > 200 || Spacing < MinSpacing || Spacing > MaxSpacing || Vk < 1 || Vk > 255 || (Modifiers & ~15) != 0)
             throw new Exception(L.T("字型或快捷鍵設定超出支援範圍。", "A font or hotkey setting is out of range."));
-        if (Charset != -1 && Charset != 1 && Charset != 128 && Charset != 134 && Charset != 136)
+        if (Charset < -1 || Charset > 255)
             throw new Exception(L.T("不支援的字集設定。", "Unsupported character set."));
     }
 
@@ -116,44 +124,84 @@ sealed class FontPreset {
         return p;
     }
 
-    public static FontPreset FromIni(string file) {
+    static int Number(IniText ini, string key, int fallback) {
+        int value;
+        return int.TryParse(ini.Get(key), out value) ? value : fallback;
+    }
+
+    static bool IsOn(IniText ini, string key) { return Number(ini, key, 0) != 0; }
+
+    static int Between(int least, int value, int most) { return Math.Max(least, Math.Min(value, most)); }
+
+    static int Percent(IniText ini, string key) { return Between(50, (Number(ini, key, 1000) + 5) / 10, 200); }
+
+    public static FontPreset FromIni(string file) { return File.Exists(file) ? Parse(new IniText(FileOps.Read(file))) : new FontPreset(); }
+
+    /// <summary>What SimpleFontHook makes of this file. A value outside the range of a preset becomes the nearest one inside.</summary>
+    public static FontPreset Parse(IniText ini) {
+        const int Insert = 45, DefaultCharset = 1; // used by SimpleFontHook when the file names none
         var p = new FontPreset();
-        if (!File.Exists(file)) return p;
-        var ini = new IniText(FileOps.Read(file));
-        Func<string, int, int> number = (key, fallback) => { int value; return int.TryParse(ini.Get(key), out value) ? value : fallback; };
-        p.Face = ini.Get("FontNameW") ?? p.Face;
-        if (number("EnableFontHeightScale", 0) != 0) p.Height = number("FontHeightScale1000", 1000) / 10;
-        if (number("EnableFontWidthScale", 0) != 0) p.Width = number("FontWidthScale1000", 1000) / 10;
-        if (number("EnableFontCharSpacing", 0) != 0) p.Spacing = number("FontCharSpacing", 0);
-        if (number("EnableCharsetReplace", 0) != 0) p.Charset = number("ForcedCharset", -1);
-        p.Bold = number("EnableFontWeight", 0) != 0 && number("FontWeight", 400) >= 600;
-        p.Vk = number("PickerHotkeyVK", p.Vk);
-        p.Modifiers = number("PickerHotkeyModifiers", p.Modifiers);
-        try { p.Validate(); } catch (Exception) { return new FontPreset(); }
+        string face = ini.Get("FontNameW");
+        // An empty font name switches everything off.
+        p.OverrideFont = IsOn(ini, "EnableFontHook") && face != "" && switches.Any(s => IsOn(ini, s));
+        if (p.OverrideFont && !IsOn(ini, "EnableFaceNameReplace")) p.Face = "";
+        else if (!string.IsNullOrEmpty(face)) p.Face = face.Length > MaxFace ? face.Substring(0, MaxFace) : face;
+        if (IsOn(ini, "EnableFontHeightScale")) p.Height = Percent(ini, "FontHeightScale1000");
+        if (IsOn(ini, "EnableFontWidthScale")) p.Width = Percent(ini, "FontWidthScale1000");
+        if (IsOn(ini, "EnableFontCharSpacing")) p.Spacing = Between(MinSpacing, Number(ini, "FontCharSpacing", 0), MaxSpacing);
+        if (IsOn(ini, "EnableCharsetReplace")) p.Charset = Number(ini, "ForcedCharset", DefaultCharset) & 255;
+        p.Bold = IsOn(ini, "EnableFontWeight") && Number(ini, "FontWeight", 400) >= 600;
+        int vk = Number(ini, "PickerHotkeyVK", Insert);
+        p.Vk = vk < 1 || vk > 255 ? Insert : vk;
+        p.Modifiers = Number(ini, "PickerHotkeyModifiers", 0) & 15;
         return p;
     }
 
+    /// <summary>Writes the preset into a FontHook.ini. A value that already means the same is left alone: the file can say more, such as weight 500.</summary>
     public byte[] Apply(byte[] previous) {
         Validate();
         var ini = new IniText(Integration.Configure(previous));
         ini.Set("PickerHotkeyVK", Vk.ToString());
         ini.Set("PickerHotkeyModifiers", Modifiers.ToString());
-        if (!OverrideFont) return ini.Bytes();
+        if (!OverrideFont) {
+            // For some engines EnableFontHook and a font name are enough, so the other switches alone do not turn it off.
+            ini.Set("EnableFontHook", "0");
+            foreach (string key in switches.Where(s => IsOn(ini, s))) ini.Set(key, "0");
+            return ini.Bytes();
+        }
+        FontPreset now = Parse(ini);
         ini.Set("EnableFontHook", "1");
-        ini.Set("EnableFaceNameReplace", Face.Length == 0 ? "0" : "1");
-        ini.Set("FontNameW", Face);
-        ini.Set("FontNameA", Face);
-        ini.Set("EnableFontHeightScale", Height == 100 ? "0" : "1");
-        ini.Set("FontHeightScale1000", (Height * 10).ToString());
-        ini.Set("EnableFontWidthScale", Width == 100 ? "0" : "1");
-        ini.Set("FontWidthScale1000", (Width * 10).ToString());
-        ini.Set("EnableFontCharSpacing", Spacing == 0 ? "0" : "1");
-        ini.Set("FontCharSpacing", Spacing.ToString());
-        ini.Set("EnableFontWeight", Bold ? "1" : "0");
-        ini.Set("FontWeight", Bold ? "700" : "400");
-        ini.Set("EnableCharsetReplace", Charset < 0 ? "0" : "1");
-        if (Charset >= 0) ini.Set("ForcedCharset", Charset.ToString());
+        bool replaced = IsOn(ini, "EnableFaceNameReplace");
+        if (Face.Length == 0) {
+            if (replaced) ini.Set("EnableFaceNameReplace", "0");
+            if (ini.Get("FontNameW") == "") ini.Set("FontNameW", new FontPreset().Face); // not used, but an empty one switches everything off
+        } else if (!replaced || Face != ini.Get("FontNameW")) {
+            ini.Set("EnableFaceNameReplace", "1");
+            ini.Set("FontNameW", Face);
+            ini.Set("FontNameA", Face);
+        }
+        if (Height != now.Height) Put(ini, "EnableFontHeightScale", Height != 100, "FontHeightScale1000", Height * 10);
+        if (Width != now.Width) Put(ini, "EnableFontWidthScale", Width != 100, "FontWidthScale1000", Width * 10);
+        if (Spacing != now.Spacing) Put(ini, "EnableFontCharSpacing", Spacing != 0, "FontCharSpacing", Spacing);
+        if (Bold != now.Bold) Put(ini, "EnableFontWeight", Bold, "FontWeight", Bold ? 700 : 400);
+        if (Charset != now.Charset) Put(ini, "EnableCharsetReplace", Charset >= 0, "ForcedCharset", Math.Max(1, Charset));
         return ini.Bytes();
+    }
+
+    static void Put(IniText ini, string enable, bool on, string key, int value) {
+        ini.Set(enable, on ? "1" : "0");
+        ini.Set(key, value.ToString());
+    }
+
+    public static string CharsetName(int charset) {
+        switch (charset) {
+            case -1: return L.T("保留遊戲原本的字集", "Keep the game's own");
+            case 128: return L.T("日文（Shift-JIS）", "Japanese (Shift-JIS)");
+            case 129: return L.T("韓文（EUC-KR）", "Korean (EUC-KR)");
+            case 134: return L.T("簡體中文（GB2312）", "Simplified Chinese (GB2312)");
+            case 136: return L.T("繁體中文（Big5）", "Traditional Chinese (Big5)");
+            default: return L.T("其他（編號 " + charset + "）", "Other (number " + charset + ")");
+        }
     }
 
     public string HotkeyText() {

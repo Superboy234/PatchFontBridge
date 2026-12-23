@@ -495,6 +495,71 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         foreach ($code in 127, 193, 1114, 4294967295) { Assert ((& $judge "pid=1 payload=p.dll load_error=$code font_error=0`r`n") -like "False*$code*") "Code $code" }
     }
 
+    # What the menu in the game can save and a preset cannot name: weight 500, scale 1149, line spacing, an English FontNameA.
+    $menuIni = (@('[FontHook]', 'EnableFontHook=1', 'EnableFaceNameReplace=1', 'FontNameW=微軟正黑體', 'FontNameA=Microsoft JhengHei', 'EnableFontWeight=1', 'FontWeight=500',
+        'EnableFontCharSpacing=1', 'FontCharSpacing=40', 'EnableCharsetReplace=1', 'ForcedCharset=129', 'EnableFontHeightScale=1', 'FontHeightScale1000=1149',
+        'EnableFontLineSpacing=1', 'FontLineSpacing=12', 'PickerHotkeyVK=119', 'PickerHotkeyModifiers=0', 'PickerShowOnStartup=0', 'PickerRequireGameWindow=1') -join "`r`n") + "`r`n"
+
+    Test 'a preset reads and writes each font setting by itself' {
+        $presetType = $assembly.GetType('WinmmProxyMaker.FontPreset'); $file = Join-Path $testRoot 'preset.ini'
+        $read = { param([string]$ini) WriteText $file $ini; $presetType.GetMethod('FromIni').Invoke($null, [object[]]@([string]$file)) }
+        $get = { param($preset, [string]$names) @($names -split ' ' | ForEach-Object { $presetType.GetField($_).GetValue($preset) }) -join ' ' }
+        $set = { param($preset, [string]$name, $value) $presetType.GetField($name).SetValue($preset, $value) }
+        $apply = { param($preset, [string]$ini) $utf8.GetString([byte[]]$presetType.GetMethod('Apply').Invoke($preset, [object[]]@(, $utf8.GetBytes($ini)))) }
+        $changed = { param([string]$a, [string]$b) @(Compare-Object ($a -split "`r`n") ($b -split "`r`n") | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject | Sort-Object) -join ' ' }
+        $all = 'OverrideFont Face Height Width Spacing Charset Bold Vk Modifiers'
+
+        $p = & $read $menuIni
+        Assert ((& $get $p $all) -ceq 'True 微軟正黑體 115 100 40 129 False 119 0') "The menu's settings were read as $(& $get $p $all)"
+        Assert ((& $apply $p $menuIni) -ceq $menuIni) 'Writing back what was read changed the file'
+        & $set $p 'Width' 90
+        Assert ((& $changed $menuIni (& $apply $p $menuIni)) -ceq 'EnableFontWidthScale=1 FontWidthScale1000=900') 'One setting changed others'
+        & $set $p 'Width' 100; & $set $p 'Bold' $true
+        Assert ((& $changed $menuIni (& $apply $p $menuIni)) -ceq 'FontWeight=700') 'Bold was not written'
+
+        $p = & $read $menuIni; & $set $p 'OverrideFont' $false
+        $off = & $apply $p $menuIni
+        Assert ($off -cnotmatch 'Enable\w+=1') 'Off left a replacement switched on'
+        Assert ($off.Contains('FontNameW=微軟正黑體') -and $off.Contains('PickerHotkeyVK=119')) 'Off lost the font name or the hotkey'
+        Assert ((& $get (& $read $off) 'OverrideFont Face Vk Modifiers') -ceq 'False 微軟正黑體 119 0') 'Off is not read as off'
+        & $set $p 'OverrideFont' $true
+        Assert ((& $get (& $read (& $apply $p $off)) $all) -ceq 'True 微軟正黑體 115 100 40 129 False 119 0') 'On again is not complete'
+
+        # Only the size changes: the menu leaves the font switch off and its placeholder name in the file.
+        $size = "[FontHook]`r`nEnableFontHook=1`r`nEnableFaceNameReplace=0`r`nFontNameW=galgame`r`nEnableFontHeightScale=1`r`nFontHeightScale1000=1200`r`nPickerHotkeyVK=121`r`nPickerHotkeyModifiers=3`r`nPickerShowOnStartup=0`r`nPickerRequireGameWindow=1`r`n"
+        $p = & $read $size
+        Assert ((& $get $p $all) -ceq 'True  120 100 0 -1 False 121 3') "Only a size was read as $(& $get $p $all)"
+        Assert ((& $apply $p $size) -ceq $size) 'A size without a font did not survive'
+        foreach ($case in @(
+            @('EnableFontHook=0 EnableFaceNameReplace=1 FontNameW=Arial', 'False Arial 100 100 0 -1 False 45 0'),
+            @('EnableFontHook=1 EnableFaceNameReplace=1 FontNameW=', 'False Microsoft_YaHei 100 100 0 -1 False 45 0'),
+            @('EnableFontHook=1 FontNameW=Arial', 'False Arial 100 100 0 -1 False 45 0'),
+            @('EnableFontHook=1 EnableFaceNameReplace=1 FontNameW=Arial EnableFontHeightScale=1 FontHeightScale1000=9000 EnableFontWidthScale=1 FontWidthScale1000=x EnableFontCharSpacing=1 FontCharSpacing=-99 EnableCharsetReplace=1 EnableFontWeight=1 FontWeight=900 PickerHotkeyVK=700 PickerHotkeyModifiers=5',
+                'True Arial 200 100 -20 1 True 45 5'))) {
+            $got = (& $get (& $read ("[FontHook]`r`n" + ($case[0] -replace ' ', "`r`n"))) $all) -replace 'Microsoft YaHei', 'Microsoft_YaHei'
+            Assert ($got -ceq $case[1]) "$($case[0]) was read as $got"
+        }
+    }
+
+    Test 'an update leaves FontHook.ini alone, and a preset changes only what it names' {
+        $root = NewGame 'kept settings'; $exe = Exe $root; $ini = Join-Path $root 'FontHook.ini'; $preset = Join-Path $testRoot 'preset.xml'
+        Pfb 0 @('install', $exe)
+        [IO.File]::WriteAllText($ini, $menuIni, $utf8)
+        Pfb 0 @('install', $exe)
+        Assert ([IO.File]::ReadAllText($ini) -ceq $menuIni) 'An update without a preset changed the settings'
+        WriteText $preset '<FontPreset OverrideFont="true" Face="微軟正黑體" Height="130" Width="100" Spacing="40" Charset="129" Bold="false" Vk="119" Modifiers="0"/>'
+        Pfb 0 @('install', $exe, '--preset', $preset)
+        Assert ([IO.File]::ReadAllText($ini) -ceq $menuIni.Replace('1149', '1300')) 'A preset changed more than it names'
+        # Not touched since the installation, as recorded: the next update has to keep that as well.
+        WriteText $preset '<FontPreset OverrideFont="false" Face="微軟正黑體" Height="130" Width="100" Spacing="40" Charset="129" Bold="false" Vk="119" Modifiers="0"/>'
+        Pfb 0 @('install', $exe, '--preset', $preset)
+        $off = [IO.File]::ReadAllText($ini)
+        Assert ($off -cnotmatch 'Enable\w+=1' -and $off.Contains('FontWeight=500')) 'Switching the replacement off did not reach the file'
+        Pfb 0 @('install', $exe)
+        Assert ([IO.File]::ReadAllText($ini) -ceq $off) 'The update forgot that the replacement is off'
+        Pfb 0 @('restore', $exe)
+    }
+
     Test 'FontHook.ini encodings and odd files' {
         $presetType = $assembly.GetType('WinmmProxyMaker.FontPreset')
         $preset = [Activator]::CreateInstance($presetType, $true)
