@@ -22,13 +22,16 @@
 - 檔案被防毒軟體或尚未結束的程式短暫鎖住時會重試；寫入改為原子取代，中途斷電後可以繼續還原。
 - 檔案被其他工具改過時可以強制還原，會先備份那些檔案。備份遺失時會從 `.bak` 或相同內容的檔案找回。
 - 遊戲資料夾移動後仍可還原；紀錄中的路徑若離開遊戲資料夾會被拒絕。
-- 更新時沿用原本的入口、位置與啟動時機，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
+- 更新時沿用原本的入口、位置、啟動時機與原檔處理方式，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
+- 關閉「替換字型」會真的停用 `FontHook.ini` 裡的字型替換；以前只是不寫入新設定，原本開著的替換仍然有效。
+- 套用字型設定時只改有變動的項目，`FontHook.ini` 裡的其他設定（例如行距或 500 的字重）維持原樣。
 - 載入失敗時說明可能原因，例如缺少相依 DLL、被防毒軟體隔離或被 Windows 安全性原則封鎖。
 - 遊戲放在 Program Files 之類一般程式不能寫入的資料夾時，以系統管理員身分安裝後也能確認載入結果。
 
 **介面**
 
 - 重新設計安裝、字型與說明三個頁面：自動尋找漢化補丁，安裝、更新、還原前列出每個檔案的變動。
+- 安裝的檔案不見了（通常是被防毒軟體隔離），或安裝紀錄暫時讀不到時，會說明原因和下一步，不再當成沒有安裝。
 - 分析與檔案操作都在背景執行，視窗不再卡住。支援鍵盤操作、螢幕閱讀器名稱、高對比與多螢幕 DPI。
 
 **命令列**
@@ -71,13 +74,16 @@
 - Files briefly locked by antivirus software or an exiting program are retried. Files are replaced atomically, and an interrupted operation can still be restored.
 - Files changed by another tool can be restored by force; they are backed up first. A lost backup is recovered from the `.bak` file or an identical copy.
 - A game folder can be moved and still be restored. Recorded paths that leave the game folder are refused.
-- Updating keeps the entry DLL, location, load time and font settings changed in the game. If it fails, the previous installation comes back.
+- Updating keeps the entry DLL, location, load time, treatment of the original file and font settings changed in the game. If it fails, the previous installation comes back.
+- Switching off "replace font" really disables the replacement in `FontHook.ini`. Before, it only wrote nothing new, and a replacement that was on stayed on.
+- Applying font settings changes only what differs. Everything else in `FontHook.ini`, such as line spacing or a weight of 500, stays as it is.
 - A failed load is explained, for example by a missing dependency, a quarantined file or a Windows security policy.
 - For a game in a folder that ordinary programs cannot write to, such as Program Files, the load result can be confirmed after an installation as administrator.
 
 **Interface**
 
 - New install, font and help pages. The patch is found automatically, and every file change is listed before installing, updating or restoring.
+- When installed files are missing, usually because antivirus software quarantined them, or the installation record cannot be read for a moment, the tool says why and what to do next instead of treating the game as not installed.
 - Analysis and file operations run in the background, so the window no longer freezes. Keyboard use, screen reader names, high contrast and per-monitor DPI are supported.
 
 **Command line**
