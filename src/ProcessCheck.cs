@@ -31,7 +31,10 @@ static class ProcessCheck {
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
 
-    /// <summary>Throws, naming the program, when anything in the game's folder is running.</summary>
+    /// <summary>
+    /// Throws, naming the program, when anything in the game's folder is running. Processes may start and exit
+    /// at any point in here; Process.MainModule, for one, fails with a NullReferenceException when they do.
+    /// </summary>
     public static void EnsureStopped(string game) {
         string running = Running(game);
         if (running != null)
@@ -72,9 +75,11 @@ static class ProcessCheck {
             var path = new StringBuilder(size);
             if (!QueryFullProcessImageNameW(process, 0, path, ref size)) return false;
             string image = Path.GetDirectoryName(path.ToString());
+            if (image == null) return false;
             return string.Equals(image, folder, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(PathGuard.Resolve(image), resolved, StringComparison.OrdinalIgnoreCase);
         } catch (IOException) { return false; } // a folder we cannot open is not the game's
+        catch (Win32Exception) { return false; }
         finally { CloseHandle(process); }
     }
 }

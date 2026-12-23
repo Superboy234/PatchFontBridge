@@ -1,19 +1,18 @@
 ﻿<#
 Checks analysis, install, restore and the command line against small fixtures in a temporary folder.
-Needs the MSVC build tools and the output of build.ps1; no administrator rights.
+Needs the MSVC build tools and the output of build.ps1; no administrator rights. run-all.ps1 runs it too.
 -LegacyCli: command-line programs of older releases to test updating from (the EXE and its .config are copied first).
 -Only: run the tests whose name matches this wildcard.
 #>
 param([switch]$KeepArtifacts, [string]$WorkDirectory = [IO.Path]::GetTempPath(), [string[]]$LegacyCli = @(), [string]$Only = '*')
-$ErrorActionPreference = 'Stop'
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$testRoot = Join-Path ([IO.Path]::GetFullPath($WorkDirectory)) ('pfb-core-' + [Guid]::NewGuid().ToString('N'))
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'common.ps1')
+$testRoot = New-TestDirectory $WorkDirectory
 $fixtures = Join-Path $testRoot 'fixtures'
 $tool = Join-Path $testRoot 'tool'
 $cli = Join-Path $tool 'PatchFontBridge.Cli.exe'
 $utf8 = New-Object Text.UTF8Encoding($false, $true)
 $latin = [Text.Encoding]::GetEncoding(28591)
-$local = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+$oem = [Text.Encoding]::GetEncoding($oemCodePage)
 $static = [Reflection.BindingFlags]'NonPublic,Public,Static'
 $script:passed = 0; $script:failed = @(); $script:skipped = @(); $script:started = @()
 
@@ -28,22 +27,23 @@ function Test([string]$name, [scriptblock]$body) {
 
 function Skip([string]$name, [string]$why) { if ($name -like $Only) { $script:skipped += $name; "SKIP $name - $why" } }
 
+function Decode($stream) { $bytes = $stream.ToArray(); try { $utf8.GetString($bytes) } catch { '<not UTF-8> ' + $oem.GetString($bytes) } }
+
 # Runs a program and returns its exit code and both outputs, decoded strictly as UTF-8.
 function Run([string]$program, [string[]]$arguments) {
     $info = New-Object Diagnostics.ProcessStartInfo $program
     $info.Arguments = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $info.UseShellExecute = $false; $info.CreateNoWindow = $true
-    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true; $info.StandardErrorEncoding = $utf8
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
     $info.EnvironmentVariables['PFB_LANG'] = 'en'
     $info.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $testRoot 'local'
     $process = [Diagnostics.Process]::Start($info)
-    $errors = $process.StandardError.ReadToEndAsync()
-    $bytes = New-Object IO.MemoryStream
-    $process.StandardOutput.BaseStream.CopyTo($bytes)
+    $output = New-Object IO.MemoryStream; $errors = New-Object IO.MemoryStream
+    $copying = $process.StandardError.BaseStream.CopyToAsync($errors)
+    $process.StandardOutput.BaseStream.CopyTo($output)
+    $copying.Wait()
     if (!$process.WaitForExit(300000)) { $process.Kill(); throw "Timed out: $arguments" }
-    $text = try { $utf8.GetString($bytes.ToArray()) } catch { '<not UTF-8> ' + $local.GetString($bytes.ToArray()) }
-    $errorText = try { $errors.Result } catch { '<not UTF-8>' }
-    New-Object PSObject -Property @{ Code = $process.ExitCode; Bytes = $bytes.ToArray(); Out = $text; Err = $errorText }
+    New-Object PSObject -Property @{ Code = $process.ExitCode; Bytes = $output.ToArray(); Out = (Decode $output); Err = (Decode $errors) }
 }
 
 # Not named Cli: that is a built-in alias of Clear-Item, and aliases win over functions.
@@ -100,28 +100,29 @@ function Stop-Hold($process) { if (!$process.HasExited) { $process.Kill() }; $pr
 
 try {
     NewFolder $fixtures | Out-Null; NewFolder $tool | Out-Null
-    Copy-Item -Path (Join-Path $repo 'PatchFontBridge*.exe'), (Join-Path $repo 'PatchFontBridge*.exe.config') -Destination $tool
-    Copy-Item -Path (Join-Path $PSScriptRoot '*.cpp'), (Join-Path $repo 'tests\fixture.cpp'), (Join-Path $repo 'tests\payload.cpp') -Destination $fixtures
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-    $visualStudio = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
-    $devCmd = Join-Path $visualStudio 'Common7\Tools\VsDevCmd.bat'
-    [IO.File]::WriteAllText((Join-Path $fixtures 'build.cmd'), @"
+    foreach ($name in 'PatchFontBridge.exe', 'PatchFontBridge.Cli.exe') {
+        Copy-Item -LiteralPath (Join-Path $repoRoot $name), (Join-Path $repoRoot "$name.config") -Destination $tool
+    }
+    $common = Join-Path $testRoot 'common'
+    Copy-Fixtures $env:PFB_TEST_FIXTURES $common
+    Copy-Item -LiteralPath (Join-Path $common 'x86\fixture.exe'), (Join-Path $common 'x86\patch.dll') -Destination $fixtures
+    Copy-Item -LiteralPath (Join-Path $common 'x64\patch.dll') -Destination (Join-Path $fixtures 'patch64.dll')
+    Copy-Item -Path (Join-Path $PSScriptRoot '*.cpp') -Destination $fixtures
+    if (!$env:PFB_VSDEVCMD) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $env:PFB_VSDEVCMD = Join-Path "$visualStudio".Trim() 'Common7\Tools\VsDevCmd.bat'
+    }
+    [IO.File]::WriteAllText((Join-Path $fixtures 'build.cmd'), @'
 @echo off
-cd /d "%~dp0"
-setlocal
-call "$devCmd" -arch=x86 -host_arch=x64 >nul 2>&1 || exit /b 1
-cl /nologo /O2 /MT /EHsc fixture.cpp /link version.lib user32.lib || exit /b 1
-cl /nologo /LD /O2 /MT payload.cpp /Fe:patch.dll || exit /b 1
+call "%PFB_VSDEVCMD%" -arch=x86 -host_arch=x64 >nul 2>&1 || exit /b 1
 cl /nologo /LD /O2 /MT marked.cpp /Fe:neighbour.dll || exit /b 1
 cl /nologo /LD /O2 /MT /DFONT_HOOK marked.cpp /Fe:fonthook.dll || exit /b 1
 cl /nologo /O2 /MT hold.cpp || exit /b 1
 cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.lib delayimp.lib /DELAYLOAD:dsound.dll || exit /b 1
-endlocal
-call "$devCmd" -arch=x64 -host_arch=x64 >nul 2>&1 || exit /b 1
-cl /nologo /LD /O2 /MT payload.cpp /Fe:patch64.dll || exit /b 1
-"@, [Text.Encoding]::Default)
-    $output = & $env:COMSPEC /d /c (Join-Path $fixtures 'build.cmd')
-    if ($LASTEXITCODE -ne 0) { throw "Fixture compilation failed`n$($output -join "`n")" }
+'@, [Text.Encoding]::ASCII)
+    $build = Invoke-Program $env:COMSPEC @('/d', '/c', '.\build.cmd') 900 $fixtures
+    if ($build.TimedOut -or $build.ExitCode -ne 0) { throw "Fixture compilation failed`n$($build.Output)" }
     # Loaded from memory so the test folder can be deleted afterwards.
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($cli))
     $core = $assembly.GetType('WinmmProxyMaker.Core')
@@ -182,7 +183,7 @@ cl /nologo /LD /O2 /MT payload.cpp /Fe:patch64.dll || exit /b 1
         $check = { param($file) $core.GetMethod('IsFontHook', $static).Invoke($null, [object[]]@([string]$file)) }
         foreach ($arch in 'x32', 'x64') {
             $other = Join-Path $testRoot "sfh-$arch.dll"
-            [IO.File]::WriteAllBytes($other, [byte[]]([IO.File]::ReadAllBytes((Join-Path $repo "SimpleFontHook\$arch\winmm.dll")) + [byte]0))
+            [IO.File]::WriteAllBytes($other, [byte[]]([IO.File]::ReadAllBytes((Join-Path $repoRoot "SimpleFontHook\$arch\winmm.dll")) + [byte]0))
             Assert (& $check $other) "Another build of $arch is not recognized"
         }
         Assert (& $check (Join-Path $fixtures 'fonthook.dll')) 'Unpacked build not recognized'
@@ -195,7 +196,7 @@ cl /nologo /LD /O2 /MT payload.cpp /Fe:patch64.dll || exit /b 1
         Copy-Item (Join-Path $fixtures 'fixture.exe') $exe
         Assert ((Pfb 1 @('install', $exe)).Err -match 'No patch') 'Installed without a patch'
         foreach ($folder in 'cn patch\by someone', 'data', 'x64', '.WinmmProxyMaker\backups', 'a\b\c\d') { NewFolder (Join-Path $root $folder) }
-        Copy-Item (Join-Path $repo 'SimpleFontHook\x32\winmm.dll') (Join-Path $root 'winmm.dll')
+        Copy-Item (Join-Path $repoRoot 'SimpleFontHook\x32\winmm.dll') (Join-Path $root 'winmm.dll')
         Copy-Item (Join-Path $fixtures 'patch.dll') (Join-Path $root 'cn patch\by someone\winmm.dll')
         Copy-Item (Join-Path $fixtures 'patch.dll') (Join-Path $root 'data\winmm.dll.bak')
         Copy-Item (Join-Path $fixtures 'patch64.dll') (Join-Path $root 'x64\winmm.dll')
@@ -244,6 +245,33 @@ cl /nologo /LD /O2 /MT payload.cpp /Fe:patch64.dll || exit /b 1
         try { Assert ((Pfb 1 @('install', (Exe $root))).Err -match "launcher\.exe \(PID $($process.Id)\)") 'The program is not named' }
         finally { Stop-Hold $process }
         Pfb 0 @('install', (Exe $root))
+    }
+
+    Test 'processes that start and exit during the process check' {
+        $root = NewFolder (Join-Path $testRoot 'churn'); $elsewhere = NewFolder (Join-Path $testRoot 'churn elsewhere')
+        # Only processes named like a file in the game folder are opened, so both folders have the same program.
+        foreach ($folder in $root, $elsewhere) { Copy-Item (Join-Path $fixtures 'hold.exe') (Exe $folder) }
+        $ensure = $assembly.GetType('WinmmProxyMaker.ProcessCheck').GetMethod('EnsureStopped')
+        $check = { try { [void]$ensure.Invoke($null, [object[]]@([string](Exe $root))); '' } catch { "$($_.Exception.GetBaseException())" } }
+        $churn = {
+            param($folder, $loops)
+            1..$loops | ForEach-Object { Start-Process $env:COMSPEC '/d /c for /L %i in (0,0,1) do @.\game.exe' -WorkingDirectory $folder -WindowStyle Hidden -PassThru }
+        }
+        $repeat = {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = 0; $i -lt 100 -or $watch.Elapsed.TotalSeconds -lt 10; $i++) { & $check }
+        }
+        $script:started += @(& $churn $elsewhere 4)
+        $unexpected = @(& $repeat | Where-Object { $_ })
+        Assert (!$unexpected) "$($unexpected.Count) checks failed although nothing in the game folder ran: $($unexpected | Select-Object -First 1)"
+        $loop = & $churn $root 1; $script:started += $loop
+        $results = @(& $repeat | Where-Object { $_ })
+        $unexpected = @($results | Where-Object { $_ -notmatch 'InvalidOperationException.*game\.exe \(PID \d+\)' })
+        Assert (!$unexpected) "The check failed instead of naming the program: $($unexpected | Select-Object -First 1)"
+        Assert $results 'The program in the game folder was never noticed'
+        $script:started | ForEach-Object { Stop-Hold $_ }
+        for ($i = 0; $i -lt 50 -and (& $check); $i++) { Start-Sleep -Milliseconds 100 }
+        Assert (!(& $check)) 'The check still reports a program that has exited'
     }
 
     Test 'a short lock is waited for, a long one is reported and can be retried' {
@@ -517,12 +545,12 @@ cl /nologo /LD /O2 /MT payload.cpp /Fe:patch64.dll || exit /b 1
 } catch { $script:failed += 'setup'; "FAIL setup`n$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)" }
 finally {
     foreach ($process in $script:started) { Stop-Hold $process }
+    Restore-Console
     if ($KeepArtifacts) { "Artifacts retained: $testRoot" }
-    elseif (Test-Path $testRoot) {
+    else {
         # Junctions first, so nothing outside is followed.
         Get-ChildItem $testRoot -Recurse -Force | Where-Object { $_.PSIsContainer -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { [IO.Directory]::Delete($_.FullName) }
-        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
-        if (Test-Path $testRoot) { "Not removed completely: $testRoot" }
+        Remove-TestDirectory $testRoot
     }
 }
 "$($script:passed) passed, $($script:failed.Count) failed, $($script:skipped.Count) skipped"
