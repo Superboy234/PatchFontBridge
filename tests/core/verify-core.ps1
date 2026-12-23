@@ -573,6 +573,22 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
             $got = (& $get (& $read ("[FontHook]`r`n" + ($case[0] -replace ' ', "`r`n"))) $all) -replace 'Microsoft YaHei', 'Microsoft_YaHei'
             Assert ($got -ceq $case[1]) "$($case[0]) was read as $got"
         }
+
+        # Only the settings that count are written; the rest of the file stays.
+        $fields = $assembly.GetType('WinmmProxyMaker.FontFields')
+        $only = { param([string]$names, [string]$name, $value) $new = [Activator]::CreateInstance($presetType, $true); if ($name) { & $set $new $name $value }
+            $presetType.GetMethod('With').Invoke($new, [object[]]@([Enum]::Parse($fields, $names))) }
+        $hook = "[FontHook]`r`nEnableFontHook=1`r`nFontNameW=Arial`r`n" # enough for some engines
+        Assert ((& $changed $hook (& $apply (& $only 'None') $hook)) -ceq 'PickerRequireGameWindow=1 PickerShowOnStartup=0') 'A preset without settings changed some'
+        Assert ((& $apply (& $only 'Hotkey') $menuIni) -ceq $menuIni.Replace('VK=119', 'VK=121').Replace('Modifiers=0', 'Modifiers=3')) 'The hotkey changed more than itself'
+        Assert ((& $apply (& $only 'Height' 'Height' 150) $menuIni) -ceq $menuIni.Replace('1149', '1500')) 'The height changed more than itself'
+        Assert ((& $apply (& $only 'Height' 'Height' 150) $off) -ceq $off) 'A height switched the replacement on'
+        Assert ((& $get (& $read (& $apply (& $only 'Replace' 'OverrideFont' $true) $off)) 'OverrideFont Face Vk') -ceq 'True 微軟正黑體 119') 'Switching on lost the font of the file'
+        $xml = $presetType.GetMethod('Xml').Invoke((& $only 'Height, Hotkey' 'Height' 150), $null)
+        $fromXml = { $presetType.GetMethod('Read').Invoke($null, [object[]]@($xml)) }
+        Assert ("$(& $get (& $fromXml) 'Fields')" -ceq 'Height, Hotkey') 'The fields are not kept in a package'
+        $xml.Attribute('Fields').Remove()
+        Assert ("$(& $get (& $fromXml) 'Fields')" -ceq 'All') 'Without a list of fields every setting has to count'
     }
 
     Test 'an update leaves FontHook.ini alone, and a preset changes only what it names' {

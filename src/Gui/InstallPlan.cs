@@ -17,9 +17,8 @@ sealed class InstallRequest {
     public string Game, Patch, Host, HostEvidence, Placement, OriginalMode;
     public PatchOrigin PatchOrigin;
     public StartupMode Startup;
+    /// <summary>Its fields are what the installation writes; all others stay as they are in the game's FontHook.ini.</summary>
     public FontPreset Preset;
-    /// <summary>The user did not edit the font settings, so the update leaves FontHook.ini as it is.</summary>
-    public bool KeepSettings;
     public InstallRecord Record;
     /// <summary>Files the update could not put back first, because their backup is gone.</summary>
     public List<string> Lost = new List<string>();
@@ -46,7 +45,7 @@ sealed class InstallRequest {
             Core.BindPatch(analysis, Patch);
             Candidate host = analysis.Candidates.FirstOrDefault(c => c.Name == Host);
             if (host == null) throw new Exception(L.T("遊戲已變更，不再能使用 " + Host + "。請重新分析。", "The game changed and can no longer use " + Host + ". Analyze it again."));
-            string package = Core.Build(analysis, host, staging, Startup, log, Placement, OriginalMode, KeepSettings ? null : Preset);
+            string package = Core.Build(analysis, host, staging, Startup, log, Placement, OriginalMode, Preset);
             Integration.Install(package, log);
         }, log);
     }
@@ -127,7 +126,10 @@ sealed class InstallPlan {
             if (font == null) throw Core.MissingFont(name);
             files.Add(new NewFile { Target = Path.Combine(r.Folder, name), Hash = font, Role = L.T("漢化補丁使用的字型檔", "Font file used by the patch") });
         }
-        files.Add(new NewFile { Target = "FontHook.ini", Hash = "", Role = r.KeepSettings ? L.T("字型與快捷鍵設定，維持目前的內容", "Font and hotkey settings; they stay as they are now") : L.T("字型與快捷鍵設定；啟動時不顯示選單", "Font and hotkey settings; the menu stays hidden at startup") });
+        FontFields fields = r.Preset.Fields;
+        files.Add(new NewFile { Target = "FontHook.ini", Hash = "", Role = fields == FontFields.All ? L.T("字型與快捷鍵設定；啟動時不顯示選單", "Font and hotkey settings; the menu stays hidden at startup")
+            : fields != FontFields.None ? L.T("字型與快捷鍵設定，只改變：" + FontPreset.NamesOf(fields), "Font and hotkey settings; this changes: " + FontPreset.NamesOf(fields))
+            : L.T("字型與快捷鍵設定維持目前的內容；啟動時不顯示選單", "The font and hotkey settings stay as they are now; the menu stays hidden at startup") });
         return files;
     }
 

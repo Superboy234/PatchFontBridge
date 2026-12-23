@@ -4,7 +4,7 @@
 #
 #   -FixtureRoot      Folder with <arch>\fixture.exe and <arch>\patch.dll; only read. Compiled when missing.
 #   -OutputDirectory  Where the rendered pages go. Default: PFB_TEST_RESULTS\gui, or the temporary test folder.
-#   -Only             Run a single group: session, form, install, plan, patches, keep, states, input, looks or screenshots.
+#   -Only             Run a single group: session, form, install, plan, patches, keep, fonts, states, input, looks or screenshots.
 #   -Screenshots      Also regenerate assets\screenshots.
 param(
     [string]$FixtureRoot = $env:PFB_TEST_FIXTURES,

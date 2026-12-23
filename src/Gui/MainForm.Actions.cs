@@ -245,7 +245,7 @@ sealed partial class MainForm {
 
     public async void Distribute() {
         if (Busy) return;
-        FontPreset preset = session.Preset;
+        FontPreset preset = session.Preset.With(FontFields.All);
         string[] games = preferences.Games.ToArray();
         var ready = new List<string>();
         var skipped = new List<KeyValuePair<string, string>>();

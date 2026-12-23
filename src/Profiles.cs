@@ -77,6 +77,10 @@ sealed class IniText {
     public byte[] Bytes() { return bytesAsText.GetBytes(string.Join(newline, lines) + newline); }
 }
 
+/// <summary>The settings of a preset, one by one.</summary>
+[Flags]
+enum FontFields { None = 0, Replace = 1, Face = 2, Height = 4, Width = 8, Spacing = 16, Bold = 32, Charset = 64, Hotkey = 128, All = 255 }
+
 sealed class FontPreset {
     /// <summary>What the menu in the game allows.</summary>
     public const int MinSpacing = -20, MaxSpacing = 60;
@@ -89,6 +93,51 @@ sealed class FontPreset {
     public string Face = "Microsoft YaHei";
     public int Height = 100, Width = 100, Spacing = 0, Charset = -1, Vk = 121, Modifiers = 3;
     public bool Bold = false, OverrideFont = false;
+    /// <summary>The settings that <see cref="Apply"/> writes. The others only say what the file is expected to have.</summary>
+    public FontFields Fields = FontFields.All;
+
+    bool Has(FontFields field) { return (Fields & field) != 0; }
+
+    /// <summary>The same settings, of which only these count.</summary>
+    public FontPreset With(FontFields fields) {
+        var copy = (FontPreset)MemberwiseClone();
+        copy.Fields = fields;
+        return copy;
+    }
+
+    /// <summary>The other settings, with those that count here on top.</summary>
+    public FontPreset Over(FontPreset other) {
+        FontPreset p = other.With(other.Fields | Fields);
+        if (Has(FontFields.Replace)) p.OverrideFont = OverrideFont;
+        if (Has(FontFields.Face)) p.Face = Face;
+        if (Has(FontFields.Height)) p.Height = Height;
+        if (Has(FontFields.Width)) p.Width = Width;
+        if (Has(FontFields.Spacing)) p.Spacing = Spacing;
+        if (Has(FontFields.Bold)) p.Bold = Bold;
+        if (Has(FontFields.Charset)) p.Charset = Charset;
+        if (Has(FontFields.Hotkey)) { p.Vk = Vk; p.Modifiers = Modifiers; }
+        return p;
+    }
+
+    public FontFields Difference(FontPreset other) {
+        return (OverrideFont != other.OverrideFont ? FontFields.Replace : 0) | (Face != other.Face ? FontFields.Face : 0) | (Height != other.Height ? FontFields.Height : 0)
+            | (Width != other.Width ? FontFields.Width : 0) | (Spacing != other.Spacing ? FontFields.Spacing : 0) | (Bold != other.Bold ? FontFields.Bold : 0)
+            | (Charset != other.Charset ? FontFields.Charset : 0) | (Vk != other.Vk || Modifiers != other.Modifiers ? FontFields.Hotkey : 0);
+    }
+
+    public static string NamesOf(FontFields fields) {
+        var names = new List<string>();
+        Action<FontFields, string> add = (field, name) => { if ((fields & field) != 0) names.Add(name); };
+        add(FontFields.Replace, L.T("是否替換字型", "whether the font is replaced"));
+        add(FontFields.Face, L.T("字型", "font"));
+        add(FontFields.Height, L.T("高度", "height"));
+        add(FontFields.Width, L.T("寬度", "width"));
+        add(FontFields.Spacing, L.T("字距", "spacing"));
+        add(FontFields.Bold, L.T("粗體", "bold"));
+        add(FontFields.Charset, L.T("字集", "character set"));
+        add(FontFields.Hotkey, L.T("選單快捷鍵", "menu hotkey"));
+        return string.Join(L.T("、", ", "), names);
+    }
 
     public void Validate() {
         if (Face.Length > MaxFace || Face.Contains("\n") || Face.Contains("\r"))
@@ -103,9 +152,10 @@ sealed class FontPreset {
         Validate();
         return new XElement("FontPreset", new XAttribute("OverrideFont", OverrideFont), new XAttribute("Face", Face), new XAttribute("Height", Height),
             new XAttribute("Width", Width), new XAttribute("Spacing", Spacing), new XAttribute("Charset", Charset), new XAttribute("Bold", Bold),
-            new XAttribute("Vk", Vk), new XAttribute("Modifiers", Modifiers));
+            new XAttribute("Vk", Vk), new XAttribute("Modifiers", Modifiers), new XAttribute("Fields", Fields));
     }
 
+    /// <summary>Without a list of fields, as in preset files and older records, every setting counts.</summary>
     public static FontPreset Read(XElement x) {
         var p = new FontPreset();
         if (x == null) return p;
@@ -119,6 +169,8 @@ sealed class FontPreset {
             p.Bold = (bool?)x.Attribute("Bold") ?? p.Bold;
             p.Vk = (int?)x.Attribute("Vk") ?? p.Vk;
             p.Modifiers = (int?)x.Attribute("Modifiers") ?? p.Modifiers;
+            string fields = (string)x.Attribute("Fields");
+            if (fields != null && !Enum.TryParse(fields, out p.Fields)) throw new FormatException("Fields=" + fields);
         } catch (FormatException e) { throw new Exception(L.T("字型設定檔內容無效：", "The preset file is invalid: ") + e.Message, e); }
         p.Validate();
         return p;
@@ -157,35 +209,50 @@ sealed class FontPreset {
         return p;
     }
 
-    /// <summary>Writes the preset into a FontHook.ini. A value that already means the same is left alone: the file can say more, such as weight 500.</summary>
+    /// <summary>
+    /// Writes the settings that count into a FontHook.ini and leaves the rest as it is. So is a value that already means the same:
+    /// the file can say more, such as weight 500.
+    /// </summary>
     public byte[] Apply(byte[] previous) {
         Validate();
         var ini = new IniText(Integration.Configure(previous));
-        ini.Set("PickerHotkeyVK", Vk.ToString());
-        ini.Set("PickerHotkeyModifiers", Modifiers.ToString());
-        if (!OverrideFont) {
+        FontPreset now = Parse(ini), next = Over(now);
+        if (Has(FontFields.Hotkey)) {
+            Put(ini, "PickerHotkeyVK", Vk);
+            Put(ini, "PickerHotkeyModifiers", Modifiers);
+        }
+        if (!next.OverrideFont) {
             // For some engines EnableFontHook and a font name are enough, so the other switches alone do not turn it off.
-            ini.Set("EnableFontHook", "0");
-            foreach (string key in switches.Where(s => IsOn(ini, s))) ini.Set(key, "0");
+            if (Has(FontFields.Replace)) {
+                ini.Set("EnableFontHook", "0");
+                foreach (string key in switches.Where(s => IsOn(ini, s))) ini.Set(key, "0");
+            }
             return ini.Bytes();
         }
-        FontPreset now = Parse(ini);
-        ini.Set("EnableFontHook", "1");
+        Put(ini, "EnableFontHook", 1);
+        if (Has(FontFields.Face) || !now.OverrideFont) SetFace(ini, next.Face);
+        if (next.Height != now.Height) Put(ini, "EnableFontHeightScale", next.Height != 100, "FontHeightScale1000", next.Height * 10);
+        if (next.Width != now.Width) Put(ini, "EnableFontWidthScale", next.Width != 100, "FontWidthScale1000", next.Width * 10);
+        if (next.Spacing != now.Spacing) Put(ini, "EnableFontCharSpacing", next.Spacing != 0, "FontCharSpacing", next.Spacing);
+        if (next.Bold != now.Bold) Put(ini, "EnableFontWeight", next.Bold, "FontWeight", next.Bold ? 700 : 400);
+        if (next.Charset != now.Charset) Put(ini, "EnableCharsetReplace", next.Charset >= 0, "ForcedCharset", next.Charset < 0 ? 1 : next.Charset);
+        return ini.Bytes();
+    }
+
+    static void SetFace(IniText ini, string face) {
         bool replaced = IsOn(ini, "EnableFaceNameReplace");
-        if (Face.Length == 0) {
+        if (face.Length == 0) {
             if (replaced) ini.Set("EnableFaceNameReplace", "0");
             if (ini.Get("FontNameW") == "") ini.Set("FontNameW", new FontPreset().Face); // not used, but an empty one switches everything off
-        } else if (!replaced || Face != ini.Get("FontNameW")) {
+        } else if (!replaced || face != ini.Get("FontNameW")) {
             ini.Set("EnableFaceNameReplace", "1");
-            ini.Set("FontNameW", Face);
-            ini.Set("FontNameA", Face);
+            ini.Set("FontNameW", face);
+            ini.Set("FontNameA", face);
         }
-        if (Height != now.Height) Put(ini, "EnableFontHeightScale", Height != 100, "FontHeightScale1000", Height * 10);
-        if (Width != now.Width) Put(ini, "EnableFontWidthScale", Width != 100, "FontWidthScale1000", Width * 10);
-        if (Spacing != now.Spacing) Put(ini, "EnableFontCharSpacing", Spacing != 0, "FontCharSpacing", Spacing);
-        if (Bold != now.Bold) Put(ini, "EnableFontWeight", Bold, "FontWeight", Bold ? 700 : 400);
-        if (Charset != now.Charset) Put(ini, "EnableCharsetReplace", Charset >= 0, "ForcedCharset", Charset < 0 ? 1 : Charset);
-        return ini.Bytes();
+    }
+
+    static void Put(IniText ini, string key, int value) {
+        if (ini.Get(key) != value.ToString()) ini.Set(key, value.ToString());
     }
 
     static void Put(IniText ini, string enable, bool on, string key, int value) {

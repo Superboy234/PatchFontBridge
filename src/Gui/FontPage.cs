@@ -150,18 +150,25 @@ sealed class FontPage : Page {
     }
 
     BannerContent DescribeSource(GameSession s) {
+        BannerContent c;
         switch (s.PresetOrigin) {
-            case PresetOrigin.Game: {
-                var c = new BannerContent(Tone.Info, L.T("這是「" + Main.GameName + "」目前的設定", "Current settings of “" + Main.GameName + "”"), L.T("從已安裝的遊戲讀取。修改後要按「套用到這個遊戲」才會寫入。", "Read from the installed game. Changes are written when you choose “Apply to this game”."));
-                return s.HasOtherDraft ? c.Offer(L.T("改用我剛才編輯的設定", "Use the settings I edited earlier"), Main.UseDraft) : c;
-            }
+            case PresetOrigin.Game:
+                c = new BannerContent(Tone.Info, L.T("這是「" + Main.GameName + "」目前的設定", "Current settings of “" + Main.GameName + "”"), L.T("從已安裝的遊戲讀取。修改後要按「套用到這個遊戲」才會寫入。", "Read from the installed game. Changes are written when you choose “Apply to this game”."));
+                break;
             case PresetOrigin.ExistingIni:
-                return new BannerContent(Tone.Info, L.T("讀自遊戲資料夾現有的 FontHook.ini", "Read from the FontHook.ini already in the game folder"), L.T("安裝時會沿用其中的其他設定，並先備份原檔。", "Installing keeps its other settings and backs up the file first."));
+                c = new BannerContent(Tone.Info, L.T("讀自遊戲資料夾現有的 FontHook.ini", "Read from the FontHook.ini already in the game folder"), L.T("安裝時會沿用其中的其他設定，並先備份原檔。", "Installing keeps its other settings and backs up the file first."));
+                break;
             case PresetOrigin.User:
+                if (s.Preset.Fields != FontFields.All) {
+                    string names = FontPreset.NamesOf(s.Preset.Fields);
+                    return new BannerContent(Tone.Info, L.T("你編輯的設定，還沒寫入任何檔案", "Your edited settings, not written to any file yet"), L.T("會改變：" + names + "。其他設定維持遊戲目前的內容。", "This changes: " + names + ". Every other setting stays as it is in the game. ")
+                        + (s.Install.Installed ? L.T("按「套用到這個遊戲」寫入。", "Choose “Apply to this game” to write them.") : L.T("安裝時會一起寫入。", "They are written during the installation.")));
+                }
                 return new BannerContent(Tone.Info, L.T("你編輯的設定，還沒寫入任何檔案", "Your edited settings, not written to any file yet"), s.Install.Installed ? L.T("按「套用到這個遊戲」寫入。", "Choose “Apply to this game” to write them.") : L.T("安裝時會一起寫入。換到其他還沒安裝的遊戲時也會保留。", "They are written during the installation, and kept when you switch to another game that is not installed yet."));
             default:
                 return new BannerContent(Tone.Info, L.T("預設值", "Default settings"), s.Install.Installed ? L.T("這個遊戲沒有自己的字型設定。按「套用到這個遊戲」就會寫入下面的設定。", "This game has no font settings of its own. “Apply to this game” writes the settings below.") : L.T("不修改也可以直接安裝。", "You can install without changing anything here."));
         }
+        return s.HasOtherDraft ? c.Offer(L.T("改用我剛才編輯的設定", "Use the settings I edited earlier"), Main.UseDraft) : c;
     }
 
     static string DescribeHotkey(GameSession s) {

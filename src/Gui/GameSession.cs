@@ -59,19 +59,14 @@ sealed class GameScan {
         }
     }
 
-    /// <summary>The settings in the game's FontHook.ini, or null when there is no such file.</summary>
+    /// <summary>The settings in the game's FontHook.ini, or null when there is no such file. Those that count are written even when nobody edits them.</summary>
     public static FontPreset ReadPreset(string game, bool installed) {
         string file = Path.Combine(Path.GetDirectoryName(game), "FontHook.ini");
         if (!File.Exists(file)) return null;
         var ini = new IniText(FileOps.Read(file));
-        FontPreset preset = FontPreset.Parse(ini);
+        FontPreset preset = FontPreset.Parse(ini).With(FontFields.None);
         // A file from before the installation usually names no hotkey; then the installation adds the one of this tool.
-        if (!installed && ini.Get("PickerHotkeyVK") == null) {
-            var own = new FontPreset();
-            preset.Vk = own.Vk;
-            preset.Modifiers = own.Modifiers;
-        }
-        return preset;
+        return installed || ini.Get("PickerHotkeyVK") != null ? preset : new FontPreset().With(FontFields.Hotkey).Over(preset);
     }
 
     /// <summary>Why this file cannot be the patch for the game, or null.</summary>
@@ -100,8 +95,13 @@ sealed class GameScan {
 /// </summary>
 sealed class GameSession {
     readonly Dictionary<string, string> chosenPatches = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What the game's FontHook.ini says, or null when it has none.</summary>
+    FontPreset settings;
+    /// <summary>What the user changed for this game and is not in its file yet.</summary>
+    FontPreset edit = new FontPreset().With(FontFields.None);
+    /// <summary>The settings on screen after the last edit in any game. A game without a file starts with them; for others the edited ones are only offered.</summary>
     FontPreset draft;
-    bool scanning, quietScan, found, checkingPatch, placementChosen, hostChosen, presetEditedHere;
+    bool scanning, quietScan, found, checkingPatch, placementChosen, hostChosen;
     string settingsProblem;
     int gameRevision, patchRevision;
 
@@ -120,7 +120,6 @@ sealed class GameSession {
     public string Host = "", Placement = "root", OriginalMode = "bak";
     public StartupMode Startup = StartupMode.Entry;
     public FontPreset Preset = new FontPreset();
-    public PresetOrigin PresetOrigin;
 
     public int Revision { get { return gameRevision; } }
     /// <summary>The game exists and no result is outstanding.</summary>
@@ -168,8 +167,9 @@ sealed class GameSession {
         Placement = "root";
         OriginalMode = "bak";
         Startup = StartupMode.Entry;
-        placementChosen = hostChosen = presetEditedHere = false;
-        settingsProblem = null;
+        placementChosen = hostChosen = false;
+        edit = new FontPreset().With(FontFields.None);
+        SettingsRead(null);
     }
 
     /// <summary>Starts reading the game; pass the ticket back with the result.</summary>
@@ -201,8 +201,8 @@ sealed class GameSession {
         // The file may be there, or be another one, by now.
         else if (PatchPath.Length > 0 && (!quietScan || PatchProblem != null)) CheckPatchAgain();
         ChoosePlacementFor(PatchPath);
-        SettingsRead(scan.GamePreset);
-        settingsProblem = scan.SettingsProblem;
+        if (scan.SettingsProblem == null) SettingsRead(scan.GamePreset);
+        else settingsProblem = scan.SettingsProblem;
         return true;
     }
 
@@ -326,53 +326,51 @@ sealed class GameSession {
 
     // ---- Font settings ----------------------------------------------------------------------
 
-    /// <summary>Shows what the game has now, unless the user is editing. The menu in the game changes it as well.</summary>
+    /// <summary>Takes over what the game's file says now, also when its menu changed it. Edits that are not written yet stay on top.</summary>
+    /// <param name="fromGame">Null when the game has no such file.</param>
     public void SettingsRead(FontPreset fromGame) {
         settingsProblem = null;
-        if (presetEditedHere) return;
-        if (Install.Installed && fromGame != null) SetPreset(fromGame, PresetOrigin.Game);
-        else if (draft != null) SetPreset(draft, PresetOrigin.User);
-        else if (fromGame != null) SetPreset(fromGame, PresetOrigin.ExistingIni);
-        else SetPreset(new FontPreset(), PresetOrigin.Default);
+        settings = fromGame;
+        ShowSettings();
     }
 
-    void SetPreset(FontPreset preset, PresetOrigin origin) {
-        Preset = Copy(preset);
-        PresetOrigin = origin;
+    void ShowSettings() {
+        // Changed back, or changed in the game to the same value.
+        if (settings != null) edit.Fields &= edit.Difference(settings);
+        Preset = edit.Over(settings ?? (draft ?? new FontPreset()).With(FontFields.All));
     }
 
-    /// <summary>The user changed a font setting. The edit is kept as a draft for games that have no settings yet.</summary>
+    public PresetOrigin PresetOrigin {
+        get {
+            if (edit.Fields != FontFields.None || settings == null && draft != null) return PresetOrigin.User;
+            return settings == null ? PresetOrigin.Default : Install.Installed ? PresetOrigin.Game : PresetOrigin.ExistingIni;
+        }
+    }
+
+    /// <summary>The user changed the settings on screen to these.</summary>
     public void EditPreset(FontPreset preset) {
-        if (SamePreset(preset, Preset)) return;
-        draft = Copy(preset);
-        presetEditedHere = GamePath.Length > 0;
-        SetPreset(preset, PresetOrigin.User);
+        FontFields changed = preset.Difference(Preset);
+        if (changed == FontFields.None) return;
+        edit = preset.With(edit.Fields | changed);
+        // Without a file the draft of another game is on screen as well, so it goes on.
+        if (settings == null) draft = preset.With(edit.Fields | (draft == null ? FontFields.None : draft.Fields));
+        ShowSettings();
+        if (settings != null) draft = edit.Fields == FontFields.None ? null : Preset.With(edit.Fields);
     }
 
-    /// <summary>Edits made earlier that the settings of an installed game replaced on screen.</summary>
-    public bool HasOtherDraft { get { return PresetOrigin == PresetOrigin.Game && draft != null && !SamePreset(draft, Preset); } }
+    /// <summary>The game has a file of its own, so edits made for another game are only offered.</summary>
+    public bool HasOtherDraft { get { return settings != null && draft != null && draft.Over(Preset).Difference(Preset) != FontFields.None; } }
 
     public void UseDraft() {
         if (draft == null) return;
-        presetEditedHere = true;
-        SetPreset(draft, PresetOrigin.User);
+        edit = draft.Over(edit);
+        ShowSettings();
     }
 
-    /// <summary>The settings on screen were read from the installed game and not edited, so an update leaves its file alone.</summary>
-    public bool KeepsSettings { get { return Install.Installed && PresetOrigin == PresetOrigin.Game; } }
-
-    /// <summary>The settings on screen are now the ones the game has.</summary>
+    /// <summary>The settings on screen are now the ones in the game's file.</summary>
     public void PresetWritten() {
-        presetEditedHere = false;
-        PresetOrigin = PresetOrigin.Game;
-    }
-
-    static FontPreset Copy(FontPreset p) {
-        return new FontPreset { OverrideFont = p.OverrideFont, Face = p.Face, Height = p.Height, Width = p.Width, Spacing = p.Spacing, Charset = p.Charset, Bold = p.Bold, Vk = p.Vk, Modifiers = p.Modifiers };
-    }
-
-    static bool SamePreset(FontPreset a, FontPreset b) {
-        return a.OverrideFont == b.OverrideFont && a.Face == b.Face && a.Height == b.Height && a.Width == b.Width && a.Spacing == b.Spacing && a.Charset == b.Charset && a.Bold == b.Bold && a.Vk == b.Vk && a.Modifiers == b.Modifiers;
+        edit = new FontPreset().With(FontFields.None);
+        SettingsRead(Preset.With(FontFields.None));
     }
 
     public string PresetProblem {
@@ -431,7 +429,7 @@ sealed class GameSession {
         if (!CanInstall) throw new InvalidOperationException(L.T("還不能安裝。", "Not ready to install."));
         return new InstallRequest {
             Game = GamePath, Patch = PatchPath, PatchOrigin = PatchOrigin, Host = Host, HostEvidence = SelectedHost.Evidence, Placement = Placement, OriginalMode = OriginalMode,
-            Startup = Startup, Preset = Copy(Preset), KeepSettings = KeepsSettings, Record = Record, Lost = Install.Lost.ToList()
+            Startup = Startup, Preset = Preset.With(Preset.Fields), Record = Record, Lost = Install.Lost.ToList()
         };
     }
 }

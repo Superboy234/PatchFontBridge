@@ -37,7 +37,7 @@ sealed class ReviewContent {
         c.Path(L.T("漢化補丁來源（" + source + "）", "Patch source (" + source + ")"), r.Patch);
         c.Files(L.T("會變動的檔案", "Files that change"), plan.Items);
         c.Say(L.T("原漢化 DLL", "Original patch DLL"), plan.OriginalNote);
-        c.Say(L.T("字型與快捷鍵", "Font and hotkey"), (r.KeepSettings ? L.T("維持遊戲目前的設定：", "The game's present settings stay: ") : "") + Describe(r.Preset));
+        c.Say(L.T("字型與快捷鍵", "Font and hotkey"), DescribeChange(r.Preset.Fields) + Describe(r.Preset));
         c.Say(L.T("載入入口與啟動時機", "Entry DLL and load time"), r.Host + L.T("（", " (") + r.HostEvidence + L.T("）", ")") + "\n" + Describe(r.Startup));
         return c;
     }
@@ -74,6 +74,13 @@ sealed class ReviewContent {
     static string Relative(string file, string root) {
         string prefix = root.TrimEnd('\\') + "\\";
         return file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? file.Substring(prefix.Length) : file;
+    }
+
+    static string DescribeChange(FontFields fields) {
+        if (fields == FontFields.All) return "";
+        if (fields == FontFields.None) return L.T("維持遊戲目前的設定：", "The game's present settings stay: ");
+        string names = FontPreset.NamesOf(fields);
+        return L.T("只改變：" + names + "。其他設定維持遊戲目前的內容。\n結果：", "This changes: " + names + ". Every other setting stays as it is in the game now.\nResult: ");
     }
 
     static string Describe(FontPreset p) {

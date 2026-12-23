@@ -109,6 +109,7 @@ static class GuiDriver {
         if (Runs("plan")) PlanChecks();
         if (Runs("patches")) PatchPlanChecks();
         if (Runs("keep")) KeepChecks();
+        if (Runs("fonts")) FontChecks();
         if (Runs("states")) StateChecks();
         if (Runs("input")) InputChecks();
         if (Runs("looks")) LookChecks();
@@ -356,7 +357,7 @@ static class GuiDriver {
         Call(s, "Accept", ticket, scanA);
         Same("Arial", Get(s, "Preset.Face"), "settings typed before choosing a game are kept");
         Same("User", Get(s, "PresetOrigin").ToString(), "and shown as the user's own");
-        object theirs = New("FontPreset"); Set(theirs, "Face", "Tahoma"); Set(theirs, "OverrideFont", true);
+        object theirs = New("FontPreset"); Set(theirs, "Face", "Tahoma"); Set(theirs, "OverrideFont", true); Set(theirs, "Fields", Value("FontFields", "None"));
         Set(scanB, "GamePreset", theirs);
         Set(Get(scanB, "Install"), "Installed", true);
         Call(s, "SelectGame", gameB);
@@ -366,6 +367,7 @@ static class GuiDriver {
         Same(true, Get(s, "HasOtherDraft"), "and offers the earlier edits");
         Call(s, "UseDraft");
         Same("Arial", Get(s, "Preset.Face"), "which can be taken back");
+        Same("Face, Height", Get(s, "Preset.Fields").ToString(), "and count only where they differ");
 
         Title("GameSession: a refused patch is checked again");
         string changed = Path.Combine(games, "Downloads", "late.dll");
@@ -800,15 +802,11 @@ static class GuiDriver {
         InstallTruth("settings from the game, update", kept);
         Same(menu, File.ReadAllText(ini), "an update without edits leaves FontHook.ini as it was");
         kept = Opened(keptGame, null);
-        object edited = Call(kept, "Copy", Get(kept, "Preset"));
-        Set(edited, "Height", 120);
-        Call(kept, "EditPreset", edited);
+        Edit(kept, "Height", 120);
         InstallTruth("edited settings, update", kept);
         Same(menu + "EnableFontHeightScale=1\r\nFontHeightScale1000=1200\r\n", File.ReadAllText(ini), "an edit changes only what was edited");
         kept = Opened(keptGame, null);
-        edited = Call(kept, "Copy", Get(kept, "Preset"));
-        Set(edited, "OverrideFont", false);
-        Call(kept, "EditPreset", edited);
+        Edit(kept, "OverrideFont", false);
         InstallTruth("replacement off, update", kept);
         Check(!Regex.IsMatch(File.ReadAllText(ini), @"Enable\w+=1"), "switching the replacement off switches it off in FontHook.ini");
         kept = Opened(keptGame, null);
@@ -827,6 +825,79 @@ static class GuiDriver {
         Same(Path.Combine(moved, "dll", "winmm.dll"), Get(kept, "PatchPath"), "the patch is looked for in the new folder");
         InstallTruth("moved, update", kept);
         RestoreTruth("moved, restore", movedGame);
+    }
+
+    /// <summary>Changes single settings, as the controls of the font page do.</summary>
+    static void Edit(object session, params object[] namesAndValues) {
+        object preset = Call(Get(session, "Preset"), "With", Value("FontFields", "All"));
+        for (int i = 0; i < namesAndValues.Length; i += 2) Set(preset, (string)namesAndValues[i], namesAndValues[i + 1]);
+        Call(session, "EditPreset", preset);
+    }
+
+    static string Shown(object session) { return string.Join(" ", Get(session, "Preset.OverrideFont"), Get(session, "Preset.Face"), Get(session, "Preset.Height"), Call(Get(session, "Preset"), "HotkeyText"), "changes " + Get(session, "Preset.Fields")); }
+
+    static void ReadSettings(object session, string game, bool installed) { Call(session, "SettingsRead", CallStatic("GameScan", "ReadPreset", game, installed)); }
+
+    static void FontChecks() {
+        Title("Font edits: the menu in the game chose a font meanwhile");
+        string game = Game("Edits", "x86"), ini = Path.Combine(Path.GetDirectoryName(game), "FontHook.ini");
+        Patch(Path.Combine(Path.GetDirectoryName(game), "dll", "winmm.dll"), "x86", "edits");
+        InstallTruth("default settings, install", Opened(game, null));
+        object s = Opened(game, null);
+        Edit(s, "Vk", 120, "Modifiers", 2);
+        string menu = File.ReadAllText(ini).Replace("EnableFontHook=0", "EnableFontHook=1") + "EnableFaceNameReplace=1\r\nFontNameW=Arial\r\nFontNameA=Arial\r\nEnableFontHeightScale=1\r\nFontHeightScale1000=1200\r\n";
+        Write(ini, menu);
+        ReadSettings(s, game, true);
+        Same("True Arial 120 Ctrl+F9 changes Hotkey", Shown(s), "its font appears, and the edited hotkey stays");
+        object request = Call(s, "CreateRequest"), plan = CallStatic("InstallPlan", "ForInstall", request);
+        string review = string.Join("\n", ((IEnumerable)Get(CallStatic("ReviewContent", "ForInstall", request, plan), "Sections")).Cast<object>().Select(x => (string)Get(x, "Text")));
+        Check(review.Contains("只改變：選單快捷鍵。其他設定維持遊戲目前的內容") && review.Contains("Arial") && Items(plan).Contains("只改變：選單快捷鍵"), "the review names the hotkey and says that the rest stays");
+        // Once more, after the review was made.
+        menu = menu.Replace("1200", "1300");
+        Write(ini, menu);
+        Call(request, "Execute", (Action<string>)delegate { });
+        menu = menu.Replace("PickerHotkeyVK=121", "PickerHotkeyVK=120").Replace("PickerHotkeyModifiers=3", "PickerHotkeyModifiers=2");
+        Same(menu, File.ReadAllText(ini), "the update writes only the hotkey, into the file as it is by then");
+        s = Opened(game, null);
+        Edit(s, "Height", 150);
+        Edit(s, "Height", 130);
+        Same("True Arial 130 Ctrl+F9 changes None", Shown(s), "a setting that was changed back does not count");
+        Same("Game", Get(s, "PresetOrigin").ToString(), "nor does it look edited");
+
+        Title("Font edits: made for another game");
+        string own = "[FontHook]\r\nEnableFontHook=1\r\nEnableFaceNameReplace=1\r\nFontNameW=Tahoma\r\nPickerHotkeyVK=119\r\nPickerHotkeyModifiers=0\r\nPickerShowOnStartup=0\r\nPickerRequireGameWindow=1\r\n";
+        string ownGame = Game("Own Font", "x86"), ownIni = Write(Path.Combine(Path.GetDirectoryName(ownGame), "FontHook.ini"), own);
+        Patch(Path.Combine(Path.GetDirectoryName(ownGame), "dll", "winmm.dll"), "x86", "own");
+        Edit(s, "Vk", 122);
+        Call(s, "SelectGame", ownGame);
+        Analyze(s, ownGame);
+        CheckPatch(s);
+        Same("True Tahoma 100 F8 changes None", Shown(s), "a game with a file of its own shows that, although it is not installed");
+        Same("ExistingIni True", Get(s, "PresetOrigin") + " " + Get(s, "HasOtherDraft"), "the edit is only offered");
+        Call(s, "UseDraft");
+        Same("True Tahoma 100 Ctrl+F11 changes Hotkey", Shown(s), "taking the offer changes only the hotkey");
+        Edit(s, "Vk", 119, "Modifiers", 0);
+        InstallTruth("own font, install", s);
+        Same(own, File.ReadAllText(ownIni), "installing without edits leaves the file as it was");
+
+        Title("Font edits: while the file could not be read");
+        using (File.Open(ownIni, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+            s = Opened(ownGame, null);
+            Edit(s, "Height", 130);
+        }
+        Check(Get(s, "PresetProblem") != null, "nothing can be written before it was read");
+        ReadSettings(s, ownGame, true);
+        Same("True Tahoma 130 F8 changes Height", Shown(s), "then its settings appear below the edit");
+        InstallTruth("edited while locked, update", s);
+        Same(own + "EnableFontHeightScale=1\r\nFontHeightScale1000=1300\r\n", File.ReadAllText(ownIni), "and stay in the file");
+
+        Title("Font edits: none, over a file that names no hotkey");
+        // For some engines this is enough to replace the font.
+        const string hook = "[FontHook]\r\nEnableFontHook=1\r\nFontNameW=Tahoma\r\n";
+        string hookGame = Game("Hook Only", "x86"), hookIni = Write(Path.Combine(Path.GetDirectoryName(hookGame), "FontHook.ini"), hook);
+        Patch(Path.Combine(Path.GetDirectoryName(hookGame), "dll", "winmm.dll"), "x86", "hook");
+        InstallTruth("hook only, install", Opened(hookGame, null));
+        Same(hook + "PickerShowOnStartup=0\r\nPickerRequireGameWindow=1\r\nPickerHotkeyVK=121\r\nPickerHotkeyModifiers=3\r\n", File.ReadAllText(hookIni), "only the menu settings are added");
     }
 
     static string Describe(Form form) {
@@ -969,6 +1040,34 @@ static class GuiDriver {
         ((Button)Find(form, "primary")).PerformClick();
         Check(Until(() => Settled(form) && Phase(form) == "Waiting", 60), "checking again finds the repaired record");
         Close(form);
+
+        Title("An installation whose patch is gone as well");
+        string farGame = Game("Far", "x86"), farRoot = Path.GetDirectoryName(farGame), downloads = Path.Combine(games, "Far Patch"), farPatch = Patch(Path.Combine(downloads, "far.dll"), "x86", "\0story.ttf\0");
+        Write(Path.Combine(downloads, "story.ttf"), "the patch's font");
+        Call(Call(Opened(farGame, farPatch), "CreateRequest"), "Execute", (Action<string>)delegate { });
+        Directory.Delete(downloads, true);
+        File.Delete(Path.Combine(farRoot, "version.dll"));
+        string payload = Directory.GetFiles(farRoot, "translation_patch_*.dll", SearchOption.AllDirectories).Single(), copied = Path.Combine(downloads, Path.GetFileName(payload));
+        form = NewForm();
+        Choose(form, farGame);
+        Same("FilesMissing", Phase(form), "the proxy is missing");
+        string advice = AllText((Control)((IList)Get(form, "viewPanels"))[0]);
+        Check(advice.Contains("複製到遊戲資料夾以外") && advice.Contains(Path.GetFileName(payload)) && advice.Contains("story.ttf"), "the banner says which files to copy");
+        ((Button)Find(form, "primary")).PerformClick();
+        Check(Until(() => Get(form, "Notice") != null, 60) && ((string)Get(form, "Notice.Detail")).Contains("複製到遊戲資料夾以外"), "so does the update that cannot start");
+        Find(form, "patch").Text = payload;
+        Check(Until(() => Get(form, "session.PatchProblem") != null, 60) && ((string)Get(form, "session.PatchProblem")).Contains("複製到遊戲資料夾以外"), "and the refusal of the installed copy itself");
+        Copy(payload, copied);
+        Copy(Path.Combine(Path.GetDirectoryName(payload), "story.ttf"), Path.Combine(downloads, "story.ttf"));
+        Find(form, "patch").Text = copied;
+        Check(Until(() => (bool)Get(form, "session.CanInstall"), 60), "the copy outside is accepted");
+        AnswerReview(d => { }, "confirm");
+        ((Button)Find(form, "primary")).PerformClick();
+        Pump(200);
+        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "and the update succeeds: " + Phase(form) + " " + Describe(form));
+        Close(form);
+        Directory.Delete(downloads, true);
+        Check(RestoreTruth("patch gone, restore", farGame).Contains("會先另存一份"), "the restore review says that a copy of the patch is kept");
         form = NewForm();
 
         Title("Mini mode still shows errors");
@@ -1051,34 +1150,6 @@ static class GuiDriver {
         Drop(form, false, Path.Combine(games, "Downloads"));
         Same(gameC, Get(form, "session.GamePath"), "other files change nothing");
         Close(form);
-
-        Title("An installation whose patch is gone as well");
-        string farGame = Game("Far", "x86"), farRoot = Path.GetDirectoryName(farGame), downloads = Path.Combine(games, "Far Patch"), farPatch = Patch(Path.Combine(downloads, "far.dll"), "x86", "\0story.ttf\0");
-        Write(Path.Combine(downloads, "story.ttf"), "the patch's font");
-        Call(Call(Opened(farGame, farPatch), "CreateRequest"), "Execute", (Action<string>)delegate { });
-        Directory.Delete(downloads, true);
-        File.Delete(Path.Combine(farRoot, "version.dll"));
-        string payload = Directory.GetFiles(farRoot, "translation_patch_*.dll", SearchOption.AllDirectories).Single(), copied = Path.Combine(downloads, Path.GetFileName(payload));
-        form = NewForm();
-        Choose(form, farGame);
-        Same("FilesMissing", Phase(form), "the proxy is missing");
-        string advice = AllText((Control)((IList)Get(form, "viewPanels"))[0]);
-        Check(advice.Contains("複製到遊戲資料夾以外") && advice.Contains(Path.GetFileName(payload)) && advice.Contains("story.ttf"), "the banner says which files to copy");
-        ((Button)Find(form, "primary")).PerformClick();
-        Check(Until(() => Get(form, "Notice") != null, 60) && ((string)Get(form, "Notice.Detail")).Contains("複製到遊戲資料夾以外"), "so does the update that cannot start");
-        Find(form, "patch").Text = payload;
-        Check(Until(() => Get(form, "session.PatchProblem") != null, 60) && ((string)Get(form, "session.PatchProblem")).Contains("複製到遊戲資料夾以外"), "and the refusal of the installed copy itself");
-        Copy(payload, copied);
-        Copy(Path.Combine(Path.GetDirectoryName(payload), "story.ttf"), Path.Combine(downloads, "story.ttf"));
-        Find(form, "patch").Text = copied;
-        Check(Until(() => (bool)Get(form, "session.CanInstall"), 60), "the copy outside is accepted");
-        AnswerReview(d => { }, "confirm");
-        ((Button)Find(form, "primary")).PerformClick();
-        Pump(200);
-        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "and the update succeeds: " + Phase(form) + " " + Describe(form));
-        Close(form);
-        Directory.Delete(downloads, true);
-        Check(RestoreTruth("patch gone, restore", farGame).Contains("會先另存一份"), "the restore review says that a copy of the patch is kept");
         form = NewForm();
         Drop(form, false, patchOther64);
         Same("", PatchBox(form), "a DLL without a game is refused");
