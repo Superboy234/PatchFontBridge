@@ -201,7 +201,15 @@ sealed class InstallPlan {
             if (old.VisibleBackup.Length > 0 && File.Exists(old.VisibleBackup) && !backups.Contains(old.VisibleBackup))
                 Add(FileAction.Remove, InstallRecord.Relative(old.VisibleBackup, r.Root), L.T("上一次安裝留下的備份，不再需要", "Backup left by the previous installation, no longer needed"));
         }
-        foreach (string log in r.Record.Logs) if (File.Exists(Path.Combine(r.Root, log))) Add(FileAction.Remove, log, L.T("執行記錄，下次啟動遊戲會重新產生", "Log file; the next start of the game writes a new one"));
+        AddLogs(r.Record, L.T("執行記錄，下次啟動遊戲會重新產生", "Log file; the next start of the game writes a new one"));
+    }
+
+    /// <summary>The logs a restore deletes. An installation by an administrator prepares an empty one; nothing is lost with that.</summary>
+    void AddLogs(InstallRecord record, string note) {
+        foreach (string log in record.Logs) {
+            var file = new FileInfo(Path.Combine(record.Root, log));
+            if (file.Exists && file.Length > 0) Add(FileAction.Remove, log, note);
+        }
     }
 
     public static InstallPlan ForRestore(InstallRecord record, InstallState state) {
@@ -212,12 +220,14 @@ sealed class InstallPlan {
                 else plan.Add(FileAction.Missing, file.Relative, L.T("備份遺失，檔案也不在了；還原後仍然不會有這個檔案", "Its backup is gone and so is the file; it will still be missing after restoring"));
                 continue;
             }
+            // Removed already, for example by antivirus software.
+            if (file.Gone && !file.Existed) continue;
             bool modified = state.Modified.Any(m => Same(m, file.Target));
             string note = modified ? L.T("安裝後被改過，會先備份", "Changed after the installation; backed up first") : file.Existed ? L.T("放回安裝前的檔案", "The file from before the installation returns") : file.Role;
             plan.Add(file.Existed ? FileAction.Restore : FileAction.Remove, file.Relative, note);
             if (file.VisibleBackup.Length > 0) plan.Add(FileAction.Remove, InstallRecord.Relative(file.VisibleBackup, record.Root), L.T("原檔已放回，不再需要這份備份", "No longer needed once the original is back"));
         }
-        foreach (string log in record.Logs) if (File.Exists(Path.Combine(record.Root, log))) plan.Add(FileAction.Remove, log, L.T("執行記錄", "Log file"));
+        plan.AddLogs(record, L.T("執行記錄", "Log file"));
         return plan;
     }
 }

@@ -8,7 +8,10 @@ using System.Text.RegularExpressions;
 namespace WinmmProxyMaker {
 /// <summary>One file listed in install.xml.</summary>
 sealed class RecordedFile {
+    /// <summary>VisibleBackup is empty when there is none, or none any more.</summary>
     public string Target = "", Relative = "", Role = "", VisibleBackup = "", OriginalHash = "", InstalledHash = "", BackupFile = "";
+    /// <summary>Not on disk when the record was read.</summary>
+    public bool Gone;
     /// <summary>There was a file here before the installation.</summary>
     public bool Existed;
     /// <summary>The original patch, taken out of the way by the installation.</summary>
@@ -67,13 +70,13 @@ sealed class InstallRecord {
         if (Enum.TryParse(r.Text("Startup"), true, out startup)) record.Startup = startup;
         foreach (InstalledFile f in r.Files) {
             var file = new RecordedFile {
-                Target = f.Target, Relative = Relative(f.Target, r.Root), Existed = f.Existed, Retired = f.Retired, VisibleBackup = f.Visible ?? "",
+                Target = f.Target, Relative = Relative(f.Target, r.Root), Existed = f.Existed, Retired = f.Retired, Gone = !File.Exists(f.Target), VisibleBackup = f.Visible != null && File.Exists(f.Visible) ? f.Visible : "",
                 OriginalHash = f.OriginalHash ?? "", InstalledHash = f.InstalledHash ?? "", BackupFile = f.BackupFile
             };
             file.Role = RoleOf(file, record);
             record.Files.Add(file);
             // Without FontHook.ini the game still starts, with default settings.
-            if (!f.Retired && !File.Exists(f.Target) && !file.Relative.Equals("FontHook.ini", StringComparison.OrdinalIgnoreCase)) record.Missing.Add(file.Relative);
+            if (!f.Retired && file.Gone && !file.Relative.Equals("FontHook.ini", StringComparison.OrdinalIgnoreCase)) record.Missing.Add(file.Relative);
         }
         record.Logs.AddRange(r.Logs.Select(log => Relative(log, r.Root)));
         record.LastRun = ReadLastRun(record);

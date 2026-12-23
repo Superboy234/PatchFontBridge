@@ -107,6 +107,8 @@ static class GuiDriver {
         if (Runs("form")) FormChecks();
         if (Runs("install")) InstallChecks();
         if (Runs("plan")) PlanChecks();
+        if (Runs("patches")) PatchPlanChecks();
+        if (Runs("keep")) KeepChecks();
         if (Runs("states")) StateChecks();
         if (Runs("input")) InputChecks();
         if (Runs("looks")) LookChecks();
@@ -718,13 +720,21 @@ static class GuiDriver {
         Call(f, "ChooseHost", "version.dll");
         Check(((string)Get(CallStatic("InstallPlan", "ForInstall", Call(f, "CreateRequest")), "Blocker") ?? "").Contains("story.ttf"), "a missing font is reported before anything is written");
 
+    }
+
+    static void PatchPlanChecks() {
         Title("Review and reality: a patch called winmm.dll.bak");
         string bakGame = Game("Bak", "x86"), bakRoot = Path.GetDirectoryName(bakGame), bakPatch = Patch(Path.Combine(bakRoot, "winmm.dll.bak"), "x86", "bak");
         string bakBefore = Snapshot(bakRoot);
-        list = InstallTruth("winmm.dll.bak, install", Opened(bakGame, bakPatch));
+        string list = InstallTruth("winmm.dll.bak, install", Opened(bakGame, bakPatch));
         Check(!list.Contains(".bak.bak") && list.Contains("Remove winmm.dll.bak"), "no .bak.bak is promised");
-        InstallTruth("winmm.dll.bak, update", Opened(bakGame, null));
-        RestoreTruth("winmm.dll.bak, restore", bakGame);
+        // An administrator's installation leaves this empty log.
+        string emptyLog = Write(Path.Combine(bakRoot, "version.dll.proxy.log"), "");
+        list = InstallTruth("winmm.dll.bak, update", Opened(bakGame, null));
+        Check(!list.Contains(".proxy.log"), "an update does not list an empty log");
+        Write(emptyLog, "");
+        list = RestoreTruth("winmm.dll.bak, restore", bakGame);
+        Check(!list.Contains(".proxy.log") && !File.Exists(emptyLog), "a restore does not list it either, and deletes it");
         Same(bakBefore, Snapshot(bakRoot), "every file is back as it was");
 
         Title("Review and reality: updating with a different patch");
@@ -755,6 +765,16 @@ static class GuiDriver {
         list = RestoreTruth("restore", otherGame, true);
         Check(list.Contains(@"Missing dll\winmm.dll "), "the original is listed as missing, not as kept");
 
+
+        Title("Review and reality: installed files are gone");
+        Patch(firstPatch, "x86", "first");
+        InstallTruth("install", Opened(otherGame, null));
+        foreach (string pattern in new[] { "FontHook.ini", "winmm.dll.bak", "translation_patch_*.dll" }) File.Delete(Directory.GetFiles(otherRoot, pattern, SearchOption.AllDirectories).Single());
+        RestoreTruth("restore", otherGame);
+        Same(otherBefore, Snapshot(otherRoot), "every file is back as it was");
+    }
+
+    static void KeepChecks() {
         Title("What an update takes from the installation");
         string keptGame = Game("Kept", "x86"), keptRoot = Path.GetDirectoryName(keptGame), ini = Path.Combine(keptRoot, "FontHook.ini");
         Patch(Path.Combine(keptRoot, "dll", "winmm.dll"), "x86", "kept");

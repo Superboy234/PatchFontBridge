@@ -556,7 +556,7 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
             $other = & $apply $p ''
             Assert ($other.Contains("ForcedCharset=$charset`r`n") -and (& $get (& $read $other) 'Charset') -ceq "$charset") "Character set $charset did not reach another game"
         }
-        & $set $p 'Charset' -1
+        & $set $p 'Charset' (-1)
         Assert ((& $get (& $read (& $apply $p $menuIni)) 'Charset') -ceq '-1') 'The character set was not switched off'
 
         # Only the size changes: the menu leaves the font switch off and its placeholder name in the file.
