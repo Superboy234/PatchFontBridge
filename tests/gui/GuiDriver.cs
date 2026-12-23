@@ -11,6 +11,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using System.Xml.Linq;
@@ -104,6 +105,7 @@ static class GuiDriver {
         if (Runs("session")) SessionChecks();
         if (Runs("form")) FormChecks();
         if (Runs("install")) InstallChecks();
+        if (Runs("plan")) PlanChecks();
         if (Runs("states")) StateChecks();
         if (Runs("input")) InputChecks();
         if (Runs("looks")) LookChecks();
@@ -363,6 +365,84 @@ static class GuiDriver {
         Same(true, Get(s, "HasOtherDraft"), "and offers the earlier edits");
         Call(s, "UseDraft");
         Same("Arial", Get(s, "Preset.Face"), "which can be taken back");
+
+        Title("GameSession: a refused patch is checked again");
+        string changed = Path.Combine(games, "Downloads", "late.dll");
+        Copy(patchOther32, changed);
+        s = Opened(gameA, changed);
+        Check(Get(s, "PatchProblem") != null, "a 32-bit patch is refused");
+        Patch(changed, "x64", "late");
+        Same(true, Call(s, "ChoosePatch", changed), "choosing the same path again starts a check");
+        Same("Analyzing", Get(s, "Phase").ToString(), "and says so");
+        CheckPatch(s);
+        Same("Ready", Get(s, "Phase").ToString(), "the file that is there now is accepted");
+        Same(false, Call(s, "ChoosePatch", changed), "an accepted one is not checked over and over");
+        Copy(patchOther32, changed);
+        Analyze(s, gameA);
+        CheckPatch(s);
+        Same("PatchRejected", Get(s, "Phase").ToString(), "analyzing again checks the chosen patch as well");
+        Patch(changed, "x64", "late");
+        Analyze(s, gameA);
+        CheckPatch(s);
+        Same("Ready", Get(s, "Phase").ToString(), "also when it was refused before");
+        Call(s, "SelectGame", gameB);
+        Call(s, "SelectGame", gameA);
+        Analyze(s, gameA);
+        Same(changed, Get(s, "PatchPath"), "and it is still the choice after visiting another game");
+
+        Title("GameSession: DLLs of other mods");
+        string modded = Game("Modded Game", "x86"), moddedPatch = Patch(Path.Combine(games, "Modded Game", "dll", "winmm.dll"), "x86", "modded");
+        object scan = Scan(modded);
+        IList hosts = (IList)Get(scan, "Analysis.Candidates");
+        Same("Ready", Get(Opened(modded, null), "Phase").ToString(), "without other mods there is a default");
+        foreach (object h in hosts) Set(h, "Foreign", true);
+        s = New("GameSession");
+        Call(s, "SelectGame", modded);
+        Call(s, "Accept", (int)Call(s, "BeginScan", false), scan);
+        Same("NeedsHost", Get(s, "Phase").ToString(), "when every entry DLL belongs to another mod, none is chosen");
+        Same("", Get(s, "Host"), "the choice is empty");
+        Same(false, Get(s, "CanInstall"), "and nothing can be installed");
+        Call(s, "ChooseHost", Get(hosts[0], "Name"));
+        Same(true, Get(s, "CanInstall"), "after an explicit choice it can");
+        Call(s, "Accept", (int)Call(s, "BeginScan", true), scan);
+        Same(Get(hosts[0], "Name"), Get(s, "Host"), "which another analysis keeps");
+        s = Opened(modded, null);
+        Call(s, "Accept", (int)Call(s, "BeginScan", true), scan);
+        Same("NeedsHost", Get(s, "Phase").ToString(), "a default that another mod took over in the meantime is dropped");
+
+        Title("Preferences: two windows");
+        string settings = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".WinmmProxyMaker");
+        if (Directory.Exists(settings)) Directory.Delete(settings, true);
+        object one = CallStatic("Preferences", "Load"), two = CallStatic("Preferences", "Load");
+        Call(one, "Remember", @"C:\one.exe"); Call(one, "Remember", @"C:\both.exe"); Call(one, "Save");
+        Call(two, "Remember", @"C:\two.exe"); Call(two, "Save");
+        Same(@"C:\two.exe C:\both.exe C:\one.exe", SavedGames(), "both windows' games are kept, the last one first");
+        Call(one, "Forget", @"C:\both.exe"); Call(one, "Save");
+        Call(two, "Save");
+        Same(@"C:\two.exe C:\one.exe", SavedGames(), "a removed game does not come back from the other window");
+        Call(two, "Remember", @"C:\both.exe"); Call(two, "Save");
+        Call(one, "Save");
+        Same(@"C:\both.exe C:\two.exe C:\one.exe", SavedGames(), "unless it is opened there again");
+        Directory.Delete(settings, true);
+    }
+
+    static string SavedGames() { return string.Join(" ", ((IEnumerable)Get(CallStatic("Preferences", "Load"), "Games")).Cast<string>()); }
+
+    /// <summary>What the window does in the background after a patch was chosen.</summary>
+    static void CheckPatch(object session) {
+        if ((bool)Get(session, "checkingPatch")) Call(session, "AcceptPatchCheck", Get(session, "PatchTicket"), CallStatic("GameScan", "PatchProblem", Get(session, "PatchPath"), Get(session, "Analysis"), Get(session, "Record")));
+    }
+
+    static void Analyze(object session, string game) { Call(session, "Accept", (int)Call(session, "BeginScan", false), Scan(game)); }
+
+    /// <summary>A session as the window has it after the game, and perhaps a patch, was chosen.</summary>
+    static object Opened(string game, string patch) {
+        object s = New("GameSession");
+        Call(s, "SelectGame", game);
+        Analyze(s, game);
+        if (patch != null) Call(s, "ChoosePatch", patch);
+        CheckPatch(s);
+        return s;
     }
 
     // ---- Form -------------------------------------------------------------------------------
@@ -521,6 +601,209 @@ static class GuiDriver {
         Close(form);
     }
 
+    // ---- The review compared with what happens ----------------------------------------------
+
+    /// <summary>
+    /// Path below the folder and hash of every file, without the tool's own folder. Run by an administrator, an installation
+    /// also leaves an empty log for the proxy, which the first start of the game would otherwise create.
+    /// </summary>
+    static Dictionary<string, string> Files(string folder) {
+        return Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".proxy.log") || new FileInfo(f).Length > 0)
+            .Select(f => f.Substring(folder.Length + 1)).Where(f => !f.StartsWith(@".WinmmProxyMaker\"))
+            .ToDictionary(f => f, f => Hash(Path.Combine(folder, f)), StringComparer.OrdinalIgnoreCase);
+    }
+
+    static string Items(object plan) {
+        return string.Join("\n", ((IEnumerable)Get(plan, "Items")).Cast<object>().Select(i => Get(i, "Action") + " " + Get(i, "Path") + "  (" + Get(i, "Note") + ")"));
+    }
+
+    /// <summary>Runs the action and checks that the review names every file that changed, and nothing that did not happen.</summary>
+    static string Truth(string title, string root, object plan, Action run) {
+        if (Get(plan, "Blocker") != null) { Fail(title + ": blocked: " + Get(plan, "Blocker")); return ""; }
+        Dictionary<string, string> before = Files(root);
+        run();
+        Dictionary<string, string> after = Files(root);
+        var wrong = new List<string>();
+        var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (object item in (IEnumerable)Get(plan, "Items")) {
+            string action = Get(item, "Action").ToString(), path = (string)Get(item, "Path"), note = (string)Get(item, "Note"), was, now;
+            if (path.StartsWith(".WinmmProxyMaker")) continue;
+            if (Path.IsPathRooted(path)) {
+                if (action != "Keep" || path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) wrong.Add("full path: " + action + " " + path);
+                continue;
+            }
+            // A patch called winmm.dll moves away and SimpleFontHook takes its place.
+            if (!named.Add(path) && action != "Move") wrong.Add("named twice: " + path);
+            before.TryGetValue(path, out was);
+            after.TryGetValue(path, out now);
+            bool good = action == "Add" ? was == null && now != null : action == "Update" ? was != null && now != null : action == "Replace" ? was != null && now != null && was != now
+                : action == "Keep" ? was != null && was == now : action == "Restore" ? now != null && was != now : action == "Missing" ? was == null && now == null : was != null && (now == null || action == "Move" && was != now);
+            if (!good) wrong.Add(action + " " + path + " is not what happened (" + (was == null ? "absent" : "there") + " before, " + (now == null ? "absent" : now == was ? "the same" : "different") + " after)");
+            // "is kept as X" and "renamed to X" announce one more file each.
+            Match copy = Regex.Match(note, @"(?:另存為|改名為) (.+)$");
+            if (!copy.Success) continue;
+            string name = Path.GetFileName(copy.Groups[1].Value), target = Path.Combine(Path.GetDirectoryName(path), name);
+            if (name.Contains("（編號）")) {
+                string pattern = "^" + Regex.Escape(target).Replace("（編號）", "[0-9a-f]{8}") + "$";
+                target = after.Keys.FirstOrDefault(k => !before.ContainsKey(k) && Regex.IsMatch(k, pattern)) ?? target;
+            }
+            named.Add(target);
+            if (!after.ContainsKey(target)) wrong.Add("announced, but not there: " + target);
+            else if (was != null && after[target] != was && action != "Update") wrong.Add("announced, but not the old file: " + target);
+        }
+        foreach (string path in before.Keys.Union(after.Keys, StringComparer.OrdinalIgnoreCase)) {
+            string was, now;
+            before.TryGetValue(path, out was);
+            after.TryGetValue(path, out now);
+            if (was != now && !named.Contains(path)) wrong.Add("not announced: " + path + " (" + (was == null ? "new" : now == null ? "gone" : "changed") + ")");
+        }
+        Check(wrong.Count == 0, title + ": the review is what happens" + (wrong.Count == 0 ? "" : "\n      " + string.Join("\n      ", wrong) + "\n    review:\n" + Items(plan)));
+        return Items(plan);
+    }
+
+    static string InstallTruth(string title, object session) {
+        object request = Call(session, "CreateRequest");
+        return Truth(title, (string)Get(request, "Root"), CallStatic("InstallPlan", "ForInstall", request), () => Call(request, "Execute", (Action<string>)delegate { }));
+    }
+
+    static string RestoreTruth(string title, string game, bool force = false) {
+        object scan = Scan(game);
+        return Truth(title, Path.GetDirectoryName(game), CallStatic("InstallPlan", "ForRestore", Get(scan, "Record"), Get(scan, "Install")), () => CallStatic("Integration", "Restore", CallStatic("Integration", "Marker", game), (Action<string>)delegate { }, force));
+    }
+
+    static string Write(string file, string text) {
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        File.WriteAllText(file, text, new UTF8Encoding(false));
+        return file;
+    }
+
+    static void PlanChecks() {
+        Title("Review and reality: a patch in a subfolder, all placements");
+        foreach (string placement in new[] { "patch", "dll", "translation", "root" }) {
+            string game = Game("In " + placement, "x86"), root = Path.GetDirectoryName(game);
+            Patch(Path.Combine(root, "dll", "winmm.dll"), "x86", placement);
+            string before = Snapshot(root);
+            object s = Opened(game, null);
+            Call(s, "ChoosePlacement", placement);
+            InstallTruth(placement + ", install", s);
+            string items = InstallTruth(placement + ", update", Opened(game, null));
+            Check(items.Contains(@"Keep dll\winmm.dll.bak"), "the renamed original is listed as kept");
+            RestoreTruth(placement + ", restore", game);
+            Same(before, Snapshot(root), "every file is back as it was");
+        }
+
+        Title("Review and reality: a patch in the game folder with fonts");
+        string fontGame = Game("Fonts", "x86"), fontRoot = Path.GetDirectoryName(fontGame);
+        // The name between zeros is what the font search looks for.
+        string fontPatch = Patch(Path.Combine(fontRoot, "winmm.dll"), "x86", "\0story.ttf\0");
+        Write(Path.Combine(fontRoot, "story.ttf"), "the patch's font");
+        Write(Path.Combine(fontRoot, "漢化補丁", "story.ttf"), "a font of the game");
+        Write(Path.Combine(fontRoot, "version.dll"), "a DLL of another mod");
+        Write(Path.Combine(fontRoot, "version.dll.bak"), "a backup of the user");
+        string fontBefore = Snapshot(fontRoot);
+        object f = Opened(fontGame, null);
+        Same("NeedsHost", Get(f, "Phase").ToString(), "its only entry DLL belongs to another mod");
+        Call(f, "ChooseHost", "version.dll");
+        Call(f, "ChoosePlacement", "translation");
+        string list = InstallTruth("fonts, install", f);
+        Check(list.Contains(@"Replace 漢化補丁\story.ttf"), "the font of the game is listed as replaced");
+        Check(list.Contains("Replace version.dll ") && list.Contains("（編號）"), "so is the DLL of the other mod, with a numbered backup");
+        f = Opened(fontGame, null);
+        Same("version.dll", Get(f, "Host"), "an update keeps the entry DLL, which is the tool's own now");
+        list = InstallTruth("fonts, update", f);
+        Check(list.Contains(@"Update 漢化補丁\story.ttf"), "an update lists the font as updated, not as removed");
+        RestoreTruth("fonts, restore", fontGame);
+        Same(fontBefore, Snapshot(fontRoot), "every file is back as it was");
+        File.Delete(Path.Combine(fontRoot, "story.ttf"));
+        f = Opened(fontGame, null);
+        Call(f, "ChooseHost", "version.dll");
+        Check(((string)Get(CallStatic("InstallPlan", "ForInstall", Call(f, "CreateRequest")), "Blocker") ?? "").Contains("story.ttf"), "a missing font is reported before anything is written");
+
+        Title("Review and reality: a patch called winmm.dll.bak");
+        string bakGame = Game("Bak", "x86"), bakRoot = Path.GetDirectoryName(bakGame), bakPatch = Patch(Path.Combine(bakRoot, "winmm.dll.bak"), "x86", "bak");
+        string bakBefore = Snapshot(bakRoot);
+        list = InstallTruth("winmm.dll.bak, install", Opened(bakGame, bakPatch));
+        Check(!list.Contains(".bak.bak") && list.Contains("Remove winmm.dll.bak"), "no .bak.bak is promised");
+        InstallTruth("winmm.dll.bak, update", Opened(bakGame, null));
+        RestoreTruth("winmm.dll.bak, restore", bakGame);
+        Same(bakBefore, Snapshot(bakRoot), "every file is back as it was");
+
+        Title("Review and reality: updating with a different patch");
+        string otherGame = Game("Other", "x86"), otherRoot = Path.GetDirectoryName(otherGame), firstPatch = Patch(Path.Combine(otherRoot, "dll", "winmm.dll"), "x86", "first");
+        string otherBefore = Snapshot(otherRoot), firstHash = Hash(firstPatch);
+        InstallTruth("first patch", Opened(otherGame, null));
+        foreach (string log in new[] { "FontHook.trace.log", "version.dll.proxy.log" }) Write(Path.Combine(otherRoot, log), "log");
+        list = InstallTruth("second patch", Opened(otherGame, patchOther32));
+        Check(list.Contains(@"Restore dll\winmm.dll ") && list.Contains(@"Remove dll\winmm.dll.bak"), "the first patch returns and its .bak goes");
+        Same(firstHash, Hash(firstPatch), "the first patch is the original again");
+        RestoreTruth("second patch, restore", otherGame);
+        Same(otherBefore, Snapshot(otherRoot), "every file is back as it was");
+
+        Title("Review and reality: a record from before 1.5");
+        InstallTruth("install", Opened(otherGame, null));
+        string marker = Path.Combine(otherRoot, ".WinmmProxyMaker", "install.xml");
+        XDocument record = XDocument.Load(marker);
+        // Those versions did not write down which logs a restore deletes.
+        record.Root.Element("Logs").Remove();
+        record.Save(marker);
+        foreach (string log in new[] { "FontHook.trace.log", "version.dll.proxy.log" }) Write(Path.Combine(otherRoot, log), "log");
+        list = RestoreTruth("restore", otherGame);
+        Check(list.Contains("Remove FontHook.trace.log") && list.Contains("Remove version.dll.proxy.log"), "both logs are listed");
+
+        Title("Review and reality: every copy of the original is gone");
+        InstallTruth("install", Opened(otherGame, null));
+        foreach (string copy in Directory.GetFiles(otherRoot, "*", SearchOption.AllDirectories).Where(f => Hash(f) == firstHash)) File.Delete(copy);
+        list = RestoreTruth("restore", otherGame, true);
+        Check(list.Contains(@"Missing dll\winmm.dll "), "the original is listed as missing, not as kept");
+
+        Title("What an update takes from the installation");
+        string keptGame = Game("Kept", "x86"), keptRoot = Path.GetDirectoryName(keptGame), ini = Path.Combine(keptRoot, "FontHook.ini");
+        Patch(Path.Combine(keptRoot, "dll", "winmm.dll"), "x86", "kept");
+        object kept = Opened(keptGame, null);
+        Set(kept, "OriginalMode", "delete");
+        InstallTruth("without a .bak, install", kept);
+        kept = Opened(keptGame, null);
+        Same("delete", Get(kept, "OriginalMode"), "the choice to keep no .bak");
+        InstallTruth("without a .bak, update", kept);
+        Same(0, Directory.GetFiles(keptRoot, "*.bak", SearchOption.AllDirectories).Length, "so none appears");
+        const string menu = "[FontHook]\r\nEnableFontHook=1\r\nEnableFaceNameReplace=1\r\nFontNameW=微軟正黑體\r\nFontNameA=Microsoft JhengHei\r\nEnableFontWeight=1\r\nFontWeight=500\r\nEnableFontCharSpacing=1\r\nFontCharSpacing=40\r\n"
+            + "EnableCharsetReplace=1\r\nForcedCharset=129\r\nPickerHotkeyVK=119\r\nPickerHotkeyModifiers=0\r\nPickerShowOnStartup=0\r\nPickerRequireGameWindow=1\r\n";
+        Write(ini, menu);
+        kept = Opened(keptGame, null);
+        Same("True 微軟正黑體 40 129 F8", Get(kept, "Preset.OverrideFont") + " " + Get(kept, "Preset.Face") + " " + Get(kept, "Preset.Spacing") + " " + Get(kept, "Preset.Charset") + " " + Call(Get(kept, "Preset"), "HotkeyText"), "settings saved by the menu in the game are shown");
+        Same(null, Get(kept, "PresetProblem"), "and are no reason to refuse");
+        InstallTruth("settings from the game, update", kept);
+        Same(menu, File.ReadAllText(ini), "an update without edits leaves FontHook.ini as it was");
+        kept = Opened(keptGame, null);
+        object edited = Call(kept, "Copy", Get(kept, "Preset"));
+        Set(edited, "Height", 120);
+        Call(kept, "EditPreset", edited);
+        InstallTruth("edited settings, update", kept);
+        Same(menu + "EnableFontHeightScale=1\r\nFontHeightScale1000=1200\r\n", File.ReadAllText(ini), "an edit changes only what was edited");
+        kept = Opened(keptGame, null);
+        edited = Call(kept, "Copy", Get(kept, "Preset"));
+        Set(edited, "OverrideFont", false);
+        Call(kept, "EditPreset", edited);
+        InstallTruth("replacement off, update", kept);
+        Check(!Regex.IsMatch(File.ReadAllText(ini), @"Enable\w+=1"), "switching the replacement off switches it off in FontHook.ini");
+        kept = Opened(keptGame, null);
+        Same("False F8", Get(kept, "Preset.OverrideFont") + " " + Call(Get(kept, "Preset"), "HotkeyText"), "and the window shows that, with the hotkey unchanged");
+        Write(ini, File.ReadAllText(ini).Replace("EnableFontHook=0", "EnableFontHook=1").Replace("EnableFaceNameReplace=0", "EnableFaceNameReplace=1"));
+        Same(true, Get(Opened(keptGame, null), "Preset.OverrideFont"), "a font chosen later in the game turns the switch on again");
+        using (File.Open(ini, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) kept = Opened(keptGame, null);
+        Check((bool)Get(kept, "Install.Installed") && !(bool)Get(kept, "CanInstall") && Get(kept, "PresetProblem") != null, "settings that cannot be read are not replaced by others: " + Get(kept, "PresetProblem"));
+        Same("", Get(kept, "Fingerprint"), "the next look at the status reads them again");
+
+        Title("A game folder that was moved");
+        string moved = Path.Combine(games, "Moved"), movedGame = Path.Combine(moved, "game.exe");
+        Directory.Move(keptRoot, moved);
+        kept = Opened(movedGame, null);
+        Same("patch", Get(kept, "Placement"), "the placement stays");
+        Same(Path.Combine(moved, "dll", "winmm.dll"), Get(kept, "PatchPath"), "the patch is looked for in the new folder");
+        InstallTruth("moved, update", kept);
+        RestoreTruth("moved, restore", movedGame);
+    }
+
     static string Describe(Form form) {
         object notice = Get(form, "Notice");
         return "update enabled " + Find(form, "update").Enabled + ", visible " + Find(form, "update").Visible + ", can install " + Get(form, "session.CanInstall") + ", patch " + Get(form, "session.PatchOrigin") + " " + Get(form, "session.PatchProblem")
@@ -574,7 +857,7 @@ static class GuiDriver {
         }
         if (state == "AnalysisFailed") { Set(scan, "Analysis", null); Set(scan, "AnalysisError", English ? "Not a valid PE file" : "不是有效的 PE 檔案"); }
         string root = Path.GetDirectoryName(game);
-        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall" || state == "Interrupted") {
+        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall" || state == "Interrupted" || state == "FilesMissing") {
             object install = state == "Loaded" ? InstallState(true, English ? "Loaded" : "漢化與 SimpleFontHook 已成功載入", false)
                 : state == "LoadFailed" ? InstallState(false, English ? "The patch failed to load: a DLL it depends on is missing (error 126)" : "漢化補丁載入失敗：找不到它需要的其他 DLL（錯誤 126）", false)
                 : state == "Modified" ? InstallState(false, "", false, Path.Combine(root, "version.dll"), Path.Combine(root, "winmm.dll"))
@@ -583,8 +866,11 @@ static class GuiDriver {
             object record = Record(game, patchA, state == "Loaded" || state == "LoadFailed");
             Set(record, "Legacy", state == "LegacyInstall");
             Set(record, "Pending", state == "Interrupted");
+            if (state == "FilesMissing") foreach (string file in new[] { "version.dll", "translation_patch_8c1f03ab.dll" }) ((IList)Get(record, "Missing")).Add(file);
             Set(scan, "Install", install); Set(scan, "Record", record);
         }
+        if (state == "RecordUnreadable") Set(scan, "Install", InstallState(false, English ? "Cannot check the installation: the file install.xml is in use by another program." : "無法確認安裝狀態：install.xml 正由另一個程式使用。", false));
+        if (state == "NeedsHost") foreach (object host in (IList)Get(scan, "Analysis.Candidates")) Set(host, "Foreign", true);
         int ticket = (int)Call(s, "BeginScan", false);
         if (state == "Analyzing") { Call(form, "RenderPages"); return; }
         Call(s, "Accept", ticket, scan);
@@ -594,7 +880,7 @@ static class GuiDriver {
         if (state == "Error") Call(form, "Tell", Value("Tone", "Error"), English ? "The operation did not finish" : "操作沒有完成", English ? "A file is in use. Close the game and its launcher, then try again." : "有檔案正在使用中。請關閉遊戲和啟動器後再試一次。");
     }
 
-    static readonly string[] AllStates = { "Empty", "NotFound", "Analyzing", "AnalysisFailed", "NoHost", "NeedsPatch", "PatchRejected", "Ready", "Waiting", "Loaded", "LoadFailed", "Modified", "HostOutdated", "LegacyInstall", "Interrupted" };
+    static readonly string[] AllStates = { "Empty", "NotFound", "Analyzing", "AnalysisFailed", "NoHost", "NeedsPatch", "PatchRejected", "NeedsHost", "Ready", "Waiting", "Loaded", "LoadFailed", "Modified", "FilesMissing", "HostOutdated", "LegacyInstall", "Interrupted", "RecordUnreadable" };
 
     static void StateChecks() {
         Title("Every state: phase, banner, one main action");
@@ -611,6 +897,55 @@ static class GuiDriver {
         Show(form, "Modified");
         Check(AllText((Control)((IList)Get(form, "viewPanels"))[0]).Contains("version.dll"), "modified files are listed");
 
+        Title("Entry DLLs of another mod");
+        Show(form, "NeedsHost");
+        Check(!((IEnumerable)Get(Find(form, "host"), "Items")).Cast<object>().Any(i => i.ToString().Contains("建議")), "none is recommended");
+        Set(form, "AdvancedOpen", false);
+        ((Button)Find(form, "primary")).PerformClick();
+        Pump(200);
+        Check(Find(form, "host").Visible && ((ComboBox)Find(form, "host")).SelectedIndex < 0, "the main button opens the choice, which is empty");
+        ((ComboBox)Find(form, "host")).SelectedIndex = 0;
+        Same("Ready", Phase(form), "a chosen one can be installed: " + BannerTitle(form));
+        Check(BannerTitle(form).Contains("取代其他 mod"), "with a warning");
+
+        Title("Font settings while Windows has a newer DLL");
+        Show(form, "HostOutdated");
+        SelectPage(form, 1);
+        Same(false, Find(form, "apply").Enabled, "not confirmed: settings cannot be applied");
+        Set(Get(form, "session.Install"), "Loaded", true);
+        Call(form, "RenderPages");
+        Same(true, Find(form, "apply").Enabled, "confirmed: they can");
+        Check(!AllText((Control)((IList)Get(form, "viewPanels"))[1]).Contains("才能套用"), "and nothing says that it still has to load");
+        SelectPage(form, 0);
+        Close(form);
+
+        Title("An installation that lost files");
+        string lostGame = Game("Lost", "x86"), lostRoot = Path.GetDirectoryName(lostGame), lostMarker = Path.Combine(lostRoot, ".WinmmProxyMaker", "install.xml");
+        Patch(Path.Combine(lostRoot, "dll", "winmm.dll"), "x86", "lost");
+        Call(Call(Opened(lostGame, null), "CreateRequest"), "Execute", (Action<string>)delegate { });
+        form = NewForm();
+        Choose(form, lostGame);
+        Same("Waiting", Phase(form), "installed, not started yet");
+        string gone = Directory.GetFiles(lostRoot, "translation_patch_*.dll", SearchOption.AllDirectories).Single();
+        File.Delete(gone);
+        Check(Until(() => Phase(form) == "FilesMissing", 60), "a DLL removed by antivirus software is noticed: " + BannerTitle(form));
+        Check(AllText((Control)((IList)Get(form, "viewPanels"))[0]).Contains(gone.Substring(lostRoot.Length + 1)), "and named");
+        AnswerReview(d => { }, "confirm");
+        ((Button)Find(form, "primary")).PerformClick();
+        Pump(200);
+        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "an update puts it back: " + Phase(form));
+        Check(File.Exists(gone), "the file is there again");
+        byte[] good = File.ReadAllBytes(lostMarker);
+        Write(lostMarker, "<Installation");
+        Check(Until(() => Phase(form) == "RecordUnreadable", 60), "a damaged record is noticed: " + BannerTitle(form));
+        Check(AllText((Control)((IList)Get(form, "viewPanels"))[0]).Contains((string)Get(form, "session.Install.Reason")), "with the reason: " + Get(form, "session.Install.Reason"));
+        Check(!Find(form, "update").Visible && !Find(form, "restore").Visible && !(bool)Get(form, "session.CanInstall"), "neither updating nor restoring is offered");
+        File.WriteAllBytes(lostMarker, good);
+        ((Button)Find(form, "primary")).PerformClick();
+        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 60), "checking again finds the repaired record");
+        Close(form);
+        form = NewForm();
+
         Title("Mini mode still shows errors");
         ((Button)Find(form, "mini")).PerformClick();
         Pump(200);
@@ -624,6 +959,7 @@ static class GuiDriver {
         object content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), install);
         Same("備份後還原", Get(content, "Confirm"), "the button says what happens");
         Check(((string)Get(content, "Warning")).Contains("1 個檔案"), "the warning counts the files");
+        Same("有檔案被改過", Get(content, "WarningTitle"), "its title says that files changed");
         Same(true, Get(content, "Danger"), "Enter does not confirm it");
 
         Title("Restore with a lost backup");
@@ -631,8 +967,12 @@ static class GuiDriver {
         ((IList)Get(install, "Lost")).Add(Path.Combine(Path.GetDirectoryName(gameA), "winmm.dll"));
         content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), install);
         Check(((string)Get(content, "Warning")).Contains("1 個原檔的備份"), "the warning says that a backup is gone");
+        Same("有原檔的備份不見了", Get(content, "WarningTitle"), "so does its title");
         object plan = CallStatic("InstallPlan", "ForRestore", Record(gameA, patchA, false), install);
         Check(((IList)Get(plan, "Items")).Cast<object>().Any(i => Get(i, "Action").ToString() == "Keep" && (string)Get(i, "Path") == "winmm.dll"), "the list says that the file stays");
+        ((IList)Get(install, "Modified")).Add(Path.Combine(Path.GetDirectoryName(gameA), "version.dll"));
+        content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), install);
+        Same("有檔案被改過，也有備份不見了", Get(content, "WarningTitle"), "both problems at once have a title of their own");
     }
 
     // ---- Keyboard, drag and drop, resources -------------------------------------------------
