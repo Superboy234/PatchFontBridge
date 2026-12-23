@@ -24,7 +24,7 @@ sealed partial class MainForm : Form {
 #pragma warning restore 0414
     readonly List<Control> viewPanels = new List<Control>();
 
-    static readonly Size FullSize = new Size(980, 780), MiniSize = new Size(620, 460);
+    static readonly Size FullSize = new Size(980, 800), MiniSize = new Size(620, 460);
 
     readonly GameSession session = new GameSession();
     readonly Preferences preferences = Preferences.Load();
@@ -131,7 +131,7 @@ sealed partial class MainForm : Form {
         heading.Add(TextBlock.Hint(ui, L.T("最近的遊戲", "Recent games")), Box.Fill);
         var add = heading.Add(new ActionButton(ui, L.T("開啟", "Open"), ButtonKind.Quiet) { Name = "open", Glyph = Glyph.Plus, AccessibleName = L.T("開啟遊戲 EXE", "Open a game EXE") });
         add.Click += delegate { BrowseGame(); };
-        recentEmpty = sidebar.Add(TextBlock.Hint(ui, L.T("分析過的遊戲會列在這裡。", "Games you analyze are listed here.")));
+        recentEmpty = sidebar.Add(TextBlock.Hint(ui, L.T("分析過的遊戲會列在這裡。", "Analyzed games appear here.")));
 
         recentList = new GameList(ui) { Name = "recentList" };
         recentList.SelectedIndexChanged += delegate {

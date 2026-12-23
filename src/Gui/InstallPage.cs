@@ -91,9 +91,10 @@ sealed class InstallPage : Page {
         // Log
         logCard = Content.Add(Box.NewCard(ui, 8));
         logCard.Add(TextBlock.Heading(ui, L.T("操作記錄", "Activity")));
-        log = new TextBox { Name = "log", Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, AccessibleName = L.T("操作記錄", "Activity log") };
+        log = new TextBox { Name = "log", Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, AccessibleName = L.T("操作記錄", "Activity log") };
         log.HandleCreated += delegate { Native.DarkScrollBars(log.Handle, ui.Theme.Dark && !ui.Theme.HighContrast); };
-        logCard.Add(new Field(ui, log, 104));
+        log.SizeChanged += delegate { FitLogScrollBar(); };
+        logCard.Add(new Field(ui, log, 100));
 
         // Actions, the main one last (right)
         BarText.AsPath();
@@ -122,8 +123,15 @@ sealed class InstallPage : Page {
 
     public void SetLog(string text) {
         log.Text = text;
+        FitLogScrollBar();
         log.Select(log.TextLength, 0);
         if (log.IsHandleCreated) log.ScrollToCaret();
+    }
+
+    void FitLogScrollBar() {
+        bool needed = Ui.Measure(log.Text, log.Font, Math.Max(1, log.Width), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height > log.Height;
+        ScrollBars wanted = needed ? ScrollBars.Vertical : ScrollBars.None;
+        if (log.ScrollBars != wanted) log.ScrollBars = wanted;
     }
 
     // ---- Rendering --------------------------------------------------------------------------
@@ -205,7 +213,7 @@ sealed class InstallPage : Page {
             case GamePhase.Ready:
                 if (s.PresetProblem != null) return new BannerContent(Tone.Error, L.T("字型設定需要修正", "The font settings need a correction"), s.PresetProblem).Offer(L.T("前往字型設定", "Go to font settings"), delegate { Main.SelectPage(1); });
                 return new BannerContent(Tone.Success, L.T("可以安裝了", "Ready to install"),
-                    L.T("漢化會改由 " + host + " 載入，winmm.dll 留給 SimpleFontHook。下一步會先列出所有變動。", "The patch will load through " + host + ", leaving winmm.dll to SimpleFontHook. The next step lists every change for you to confirm."));
+                    L.T("漢化會改由 " + host + " 載入，winmm.dll 留給 SimpleFontHook。下一步會先列出所有變動。", "The patch will load through " + host + ", leaving winmm.dll to SimpleFontHook. A review comes first."));
             case GamePhase.Waiting:
                 return Main.WatchingLaunch
                     ? new BannerContent(Tone.Info, L.T("正在等遊戲載入漢化…", "Waiting for the game to load the patch…"), L.T("載入結果出現後，這裡會自動更新。", "This updates by itself as soon as there is a result.")) { Glyph = Glyph.Waiting }
