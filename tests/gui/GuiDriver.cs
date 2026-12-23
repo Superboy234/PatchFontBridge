@@ -48,6 +48,8 @@ static class GuiDriver {
         fixtures = args[1]; games = args[2]; output = args[3]; screenshots = args[4]; group = args[5];
         // Fixed language, so the results do not depend on the computer.
         Environment.SetEnvironmentVariable("PFB_LANG", "zh");
+        // Never read or write the preferences of the person who runs the tests.
+        Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "local"));
         tool = Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PatchFontBridge.exe"));
         CallStatic("GuiBootstrap", "EnableDpi");
         Application.EnableVisualStyles();
