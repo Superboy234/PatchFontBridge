@@ -569,7 +569,7 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
             @('EnableFontHook=1 EnableFaceNameReplace=1 FontNameW=', 'False Microsoft_YaHei 100 100 0 -1 False 45 0'),
             @('EnableFontHook=1 FontNameW=Arial', 'False Arial 100 100 0 -1 False 45 0'),
             @('EnableFontHook=1 EnableFaceNameReplace=1 FontNameW=Arial EnableFontHeightScale=1 FontHeightScale1000=9000 EnableFontWidthScale=1 FontWidthScale1000=x EnableFontCharSpacing=1 FontCharSpacing=-99 EnableCharsetReplace=1 EnableFontWeight=1 FontWeight=900 PickerHotkeyVK=700 PickerHotkeyModifiers=5',
-                'True Arial 200 100 -20 1 True 45 5'))) {
+                'True Arial 200 50 -20 1 True 45 5'))) {
             $got = (& $get (& $read ("[FontHook]`r`n" + ($case[0] -replace ' ', "`r`n"))) $all) -replace 'Microsoft YaHei', 'Microsoft_YaHei'
             Assert ($got -ceq $case[1]) "$($case[0]) was read as $got"
         }
