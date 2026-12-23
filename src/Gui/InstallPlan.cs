@@ -41,13 +41,13 @@ sealed class InstallRequest {
     /// <summary>Builds and installs. Reads the game again, so a file changed since the review is noticed.</summary>
     public void Execute(Action<string> log) {
         string staging = Path.Combine(Root, ".WinmmProxyMaker", "builds");
-        Integration.Upgrade(Game, () => {
+        Integration.Upgrade(Game, settings => {
             Analysis analysis = Core.AnalyzeGame(Game);
             Core.BindPatch(analysis, Patch);
             Candidate host = analysis.Candidates.FirstOrDefault(c => c.Name == Host);
             if (host == null) throw new Exception(L.T("遊戲已變更，不再能使用 " + Host + "。請重新分析。", "The game changed and can no longer use " + Host + ". Analyze it again."));
             string package = Core.Build(analysis, host, staging, Startup, log, Placement, OriginalMode, KeepSettings ? null : Preset);
-            Integration.Install(package, log);
+            Integration.Install(package, log, settings);
         }, log);
     }
 }

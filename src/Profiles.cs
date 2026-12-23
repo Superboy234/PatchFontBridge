@@ -10,8 +10,8 @@ using System.Xml.Linq;
 
 namespace WinmmProxyMaker {
 /// <summary>
-/// FontHook.ini as SimpleFontHook sees it: UTF-8, sections ignored, last duplicate wins. UTF-16 is converted;
-/// lines in an unknown ANSI code page cannot be decoded reliably, so they are carried over byte for byte.
+/// FontHook.ini as SimpleFontHook sees it (DecodeIniText and ParseIni in its utils.cpp): sections ignored, last duplicate wins.
+/// A file that is not UTF-8 is converted as a whole, because one line that is not would make SimpleFontHook read all of them differently.
 /// </summary>
 sealed class IniText {
     // Latin-1 maps every byte to one character and back, so a string can hold undecoded lines.
@@ -34,7 +34,11 @@ sealed class IniText {
         else if (b.Length >= 2 && b[0] == 0xfe && b[1] == 0xff) { wide = Encoding.BigEndianUnicode; skip = 2; }
         else if (b.Length >= 4 && b[0] != 0 && b[1] == 0 && b[2] != 0 && b[3] == 0) wide = Encoding.Unicode;
         else if (b.Length >= 4 && b[0] == 0 && b[1] != 0 && b[2] == 0 && b[3] != 0) wide = Encoding.BigEndianUnicode;
-        return wide == null ? b : Encoding.UTF8.GetBytes(wide.GetString(b, skip, b.Length - skip));
+        if (wide == null) {
+            try { new UTF8Encoding(false, true).GetCharCount(b); return b; }
+            catch (DecoderFallbackException) { wide = Encoding.GetEncoding(0); } // the system code page
+        }
+        return Encoding.UTF8.GetBytes(wide.GetString(b, skip, b.Length - skip));
     }
 
     static string KeyOf(string line) {
@@ -45,7 +49,7 @@ sealed class IniText {
 
     /// <summary>The value, or null when it is absent or not valid UTF-8.</summary>
     public string Get(string key) {
-        string line = lines.LastOrDefault(l => key.Equals(KeyOf(l), StringComparison.OrdinalIgnoreCase));
+        string line = lines.LastOrDefault(l => key == KeyOf(l));
         if (line == null) return null;
         try { return new UTF8Encoding(false, true).GetString(bytesAsText.GetBytes(line.Substring(line.IndexOf('=') + 1))).Trim(); }
         catch (DecoderFallbackException) { return null; }
@@ -125,8 +129,11 @@ sealed class FontPreset {
     }
 
     static int Number(IniText ini, string key, int fallback) {
-        int value;
-        return int.TryParse(ini.Get(key), out value) ? value : fallback;
+        string value = ini.Get(key);
+        if (value == null) return fallback;
+        // Like atoi: "1 ; comment" is 1, and text is 0.
+        Match number = Regex.Match(value, "^[+-]?[0-9]+");
+        return number.Success ? (int)Math.Max(int.MinValue, Math.Min(double.Parse(number.Value, System.Globalization.CultureInfo.InvariantCulture), int.MaxValue)) : 0;
     }
 
     static bool IsOn(IniText ini, string key) { return Number(ini, key, 0) != 0; }

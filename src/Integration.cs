@@ -27,6 +27,7 @@ static class Integration {
     sealed class Snapshot { public byte[] Bytes; public DateTime Written; }
 
     static readonly Regex stagingName = new Regex(@"^proxy-.+-\d{8}-\d{6}-[0-9a-f]{6}$", RegexOptions.IgnoreCase);
+    static readonly Regex payloadName = new Regex(@"^(translation_patch|wpm_payload)_[0-9a-f]{8}\.dll$", RegexOptions.IgnoreCase);
     static readonly Regex backupName = new Regex(@"^\d{8}-\d{6}-[0-9a-f]{8}$", RegexOptions.IgnoreCase);
 
     public static string Marker(string game) { return Installation.MarkerFor(game); }
@@ -76,7 +77,8 @@ static class Integration {
         return string.Join(Environment.NewLine, lines);
     }
 
-    public static void Install(string package, Action<string> log) {
+    /// <param name="settings">During an update, the FontHook.ini of the installation it replaces.</param>
+    public static void Install(string package, Action<string> log, byte[] settings = null) {
         package = Path.GetFullPath(package);
         var m = ReadPackage(package);
         string game = PathGuard.Normalize((string)m.Attribute("Game")), root = Path.GetDirectoryName(game);
@@ -97,7 +99,7 @@ static class Integration {
             data.Add(PathGuard.Child(root, name), bytes);
         }
         string ini = PathGuard.Inside(root, Path.Combine(root, "FontHook.ini"));
-        byte[] previous = File.Exists(ini) ? FileOps.Read(ini) : null;
+        byte[] previous = settings ?? (File.Exists(ini) ? FileOps.Read(ini) : null);
         data[ini] = m.Element("FontPreset") == null ? Configure(previous) : FontPreset.Read(m.Element("FontPreset")).Apply(previous);
 
         // The proxies go last: until they exist the game cannot start a half-copied installation.
@@ -186,7 +188,7 @@ static class Integration {
             // installation.xml means that backup was restored completely; anything the user changed stays.
             var finished = new DirectoryInfo(Path.Combine(folder, "backups")).GetDirectories()
                 .Where(d => backupName.IsMatch(d.Name) && !PathGuard.Same(d.FullName, activeBackup) && File.Exists(Path.Combine(d.FullName, "installation.xml")))
-                .Where(d => !d.EnumerateFileSystemInfos("user-font-settings-*").Any() && !d.EnumerateDirectories("modified-*").Any())
+                .Where(d => !new[] { "user-font-settings-*", "modified-*", "patch-*" }.Any(kept => d.EnumerateFileSystemInfos(kept).Any()))
                 .OrderByDescending(d => d.Name, StringComparer.Ordinal).Skip(3);
             foreach (var old in finished.Where(d => d.CreationTimeUtc < DateTime.UtcNow.AddDays(-30)).ToList()) FileOps.TryDeleteDirectory(old.FullName);
         } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -218,6 +220,12 @@ static class Integration {
             if (FileOps.Hash(bytes) == f.OriginalHash) return bytes;
         }
         return null;
+    }
+
+    /// <summary>The installed copy of the patch if it is the last one, because the file it was made from is gone and does not come back. Otherwise null.</summary>
+    public static string LastCopyOfPatch(Installation r) {
+        if (r.SourcePatch.Length == 0 || File.Exists(r.SourcePatch) || r.Files.Any(f => f.Existed && PathGuard.Same(f.Target, r.SourcePatch))) return null;
+        return r.Files.Where(f => !f.Retired && !f.Existed && payloadName.IsMatch(Path.GetFileName(f.Target))).Select(f => f.Target).FirstOrDefault(File.Exists);
     }
 
     /// <summary>Puts the original files back. Safe to repeat after an interruption: files already restored are left alone.</summary>
@@ -257,6 +265,13 @@ static class Integration {
             }
         }
 
+        string patch = LastCopyOfPatch(r);
+        if (patch != null) {
+            string saved = Path.Combine(r.Backup, "patch-" + stamp + ".dll");
+            FileOps.Write(saved, FileOps.Read(patch));
+            log(L.T("原漢化 DLL 已不在原處，因此留下一份副本：", "The original patch DLL is gone from its place, so a copy was kept: ") + saved);
+        }
+
         foreach (var pair in originals) FileOps.Write(pair.Key.Target, pair.Value);
         foreach (var f in r.Files) {
             if (f.ReadOnly && File.Exists(f.Target)) File.SetAttributes(f.Target, File.GetAttributes(f.Target) | FileAttributes.ReadOnly);
@@ -272,9 +287,10 @@ static class Integration {
     }
 
     /// <summary>Restores the present installation, runs the new one, and brings the old one back if that fails.</summary>
-    public static void Upgrade(string game, Action createAndInstall, Action<string> log) {
+    /// <param name="createAndInstall">Gets the FontHook.ini in use, or null, and passes it to <see cref="Install"/>.</param>
+    public static void Upgrade(string game, Action<byte[]> createAndInstall, Action<string> log) {
         string marker = Marker(game);
-        if (!File.Exists(marker)) { createAndInstall(); return; }
+        if (!File.Exists(marker)) { createAndInstall(null); return; }
         var old = Installation.Load(marker);
         ProcessCheck.EnsureStopped(game);
         byte[] markerBytes = FileOps.Read(marker);
@@ -283,8 +299,10 @@ static class Integration {
             snapshots[path] = File.Exists(path) ? new Snapshot { Bytes = FileOps.Read(path), Written = File.GetLastWriteTimeUtc(path) } : null;
 
         try {
+            var settings = old.Files.FirstOrDefault(f => IsSettings(old, f));
+            Snapshot inUse = settings == null ? null : snapshots[settings.Target];
             Restore(marker, log);
-            createAndInstall();
+            createAndInstall(inUse == null ? null : inUse.Bytes);
         } catch (ModifiedFilesException) { throw; }
         catch (Exception error) {
             // An interrupted installation is not worth going back to; the restored originals are.
@@ -299,7 +317,6 @@ static class Integration {
             }
             throw;
         }
-        CarrySettings(game, old, snapshots);
     }
 
     static void Reinstate(Installation old, Dictionary<string, Snapshot> snapshots, byte[] markerBytes) {
@@ -315,16 +332,6 @@ static class Integration {
             }
         }
         FileOps.Write(old.Marker, markerBytes);
-    }
-
-    /// <summary>The update keeps FontHook.ini as it was; a preset it brought changes only what the preset names.</summary>
-    static void CarrySettings(string game, Installation old, Dictionary<string, Snapshot> snapshots) {
-        var before = old.Files.FirstOrDefault(f => IsSettings(old, f));
-        if (before == null || snapshots[before.Target] == null || !File.Exists(Marker(game))) return;
-        byte[] settings = snapshots[before.Target].Bytes;
-        var r = Installation.Load(Marker(game));
-        var preset = r.Xml.Element("FontPreset");
-        SaveSettings(r, preset == null ? Configure(settings) : FontPreset.Read(preset).Apply(settings));
     }
 
     static void SaveSettings(Installation r, byte[] ini) {

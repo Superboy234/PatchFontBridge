@@ -575,6 +575,24 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         }
     }
 
+    Test 'the last copy of the patch is kept' {
+        $root = NewGame 'last copy'; $exe = Exe $root; $before = Tree $root; $outside = Join-Path $testRoot 'downloaded.dll'
+        $kept = { @(Get-ChildItem (Join-Path $root '.WinmmProxyMaker\backups') -Recurse -Filter 'patch-*.dll') }
+        Copy-Item -LiteralPath (Patch $root) -Destination $outside
+        $hash = HashOf $outside
+        Pfb 0 @('install', $exe, $outside)
+        Pfb 0 @('restore', $exe)
+        Assert ((& $kept).Count -eq 0) 'A copy was kept although the source is still there'
+        Pfb 0 @('install', $exe, $outside)
+        Remove-Item -LiteralPath $outside
+        Pfb 0 @('restore', $exe)
+        AssertTree $root $before 'Restore left differences'
+        Assert ((& $kept).Count -eq 1 -and (HashOf (& $kept)[0].FullName) -eq $hash) 'The last copy of the patch was deleted'
+        Pfb 0 @('install', $exe)
+        Pfb 0 @('restore', $exe)
+        Assert ((& $kept).Count -eq 1) 'A copy was kept although the original returned'
+    }
+
     Test 'an update leaves FontHook.ini alone, and a preset changes only what it names' {
         $root = NewGame 'kept settings'; $exe = Exe $root; $ini = Join-Path $root 'FontHook.ini'; $preset = Join-Path $testRoot 'preset.xml'
         Pfb 0 @('install', $exe)
@@ -618,11 +636,14 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
                 Assert ($utf8.GetString($latin.GetBytes($result)).Contains('FontNameW=思源黑體')) "$($wide.WebName) lost the font name"
             }
         }
-        # GBK, Big5 and Shift-JIS bytes, some with 5B, 5C, 5D or 7C as the second byte.
+        # GBK, Big5 and Shift-JIS bytes, some with 5B, 5C, 5D or 7C as the second byte. Like SimpleFontHook, the tool reads
+        # such a file in the system code page. It has to become UTF-8 as a whole, or the names written into it are garbled.
+        $system = [Text.Encoding]::GetEncoding(0)
         foreach ($hex in 'CEA2C8EDD1C5BADA', 'A55CB77EA5BF', '835C8366835B8E6E', '815B837C815D') {
             $raw = -join (0..($hex.Length / 2 - 1) | ForEach-Object { [char][Convert]::ToInt32($hex.Substring($_ * 2, 2), 16) })
-            $result = & $check $hex "; $raw`r`n[FontHook]`r`nFontNameW=$raw`r`nPickerShowOnStartup=1`r`n[$raw]`r`nother=$raw"
-            foreach ($kept in "; $raw", "FontNameW=$raw", "[$raw]", "other=$raw") { Assert (($result -split "`r`n") -ccontains $kept) "Undecodable text changed: $hex" }
+            $ini = "; $raw`r`n[FontHook]`r`nFontNameW=$raw`r`nPickerShowOnStartup=1`r`n[$raw]`r`nother=$raw"
+            $result = $utf8.GetString($latin.GetBytes((& $check $hex $ini))) -split "`r`n"
+            foreach ($line in $system.GetString($latin.GetBytes($ini)) -split "`r`n") { Assert ($line -like 'PickerShowOnStartup*' -or $result -ccontains $line) "Text in the system code page changed: $hex, $line" }
         }
         $result = & $check 'duplicates' "[FontHook]`n`n  pickershowonstartup = 1`n;PickerShowOnStartup=1`n[Other]`nPickerShowOnStartup=1"
         Assert ($result -ceq "[FontHook]`n`nPickerShowOnStartup=0`n;PickerShowOnStartup=1`nPickerRequireGameWindow=1`n[Other]`nPickerShowOnStartup=0`n") "Duplicates: $result"
@@ -630,10 +651,15 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         $default = $latin.GetString([byte[]]$integration.GetMethod('Configure', $static).Invoke($null, [object[]]@($null)))
         Assert ($default.Contains('EnableFontHook=1')) 'No default configuration'
         $file = Join-Path $testRoot 'gbk.ini'
-        [IO.File]::WriteAllBytes($file, $latin.GetBytes("[FontHook]`r`nFontNameW=" + [char]0xCE + [char]0xA2 + "`r`nPickerHotkeyVK=120"))
+        [IO.File]::WriteAllBytes($file, $latin.GetBytes("[FontHook]`r`nFontNameW=" + [char]0xB7 + [char]0x73 + "`r`nPickerHotkeyVK=120"))
         $read = $presetType.GetMethod('FromIni').Invoke($null, [object[]]@([string]$file))
         Assert ($presetType.GetField('Vk').GetValue($read) -eq 120) 'The preset was not read'
-        Assert (!$presetType.GetField('Face').GetValue($read).Contains([string][char]0xfffd)) 'An undecodable font name was guessed'
+        Assert ($presetType.GetField('Face').GetValue($read) -ceq $system.GetString([byte[]](0xB7, 0x73))) 'A font name in the system code page was not read'
+        # Numbers as atoi reads them, and key names as they are written.
+        WriteText $file "[FontHook]`r`nEnableFontHook=1 ; on`r`nEnableFontHeightScale=+1x`r`nFontHeightScale1000=1200%`r`nEnableFontWeight=yes`r`nFontWeight=700`r`nFontNameW=Arial`r`nenablefacenamereplace=1`r`nPickerHotkeyVK=99999999999"
+        $read = $presetType.GetMethod('FromIni').Invoke($null, [object[]]@([string]$file))
+        $values = @('OverrideFont', 'Face', 'Height', 'Bold', 'Vk' | ForEach-Object { $presetType.GetField($_).GetValue($read) }) -join '|'
+        Assert ($values -ceq 'True||120|False|45') "Numbers with text behind them were read as $values"
     }
 
     Test 'preferences fall back to the user profile' {
