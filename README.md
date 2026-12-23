@@ -83,6 +83,10 @@
 
 ## 使用方式
 
+| 選擇遊戲 | 確認變動 |
+| --- | --- |
+| ![安裝頁](assets/screenshots/install-dark.png) | ![確認安裝視窗](assets/screenshots/review-dark.png) |
+
 1. 關閉遊戲和啟動器。
 2. 選擇遊戲 EXE。如果選到的是啟動器，請改選遊戲本體。
 3. 確認漢化補丁。請選補丁附的 DLL，不要選 SimpleFontHook 的 `winmm.dll`。

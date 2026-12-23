@@ -83,6 +83,10 @@ The list is filtered for the game and for your Windows. DLLs that Windows always
 
 ## Usage
 
+| Choose the game | Review the changes |
+| --- | --- |
+| ![Install page](assets/screenshots/install-dark-en.png) | ![Review dialog](assets/screenshots/review-dark-en.png) |
+
 1. Close the game and its launcher.
 2. Choose the game EXE. If you chose a launcher, choose the game itself instead.
 3. Check the patch. It must be the DLL that came with the patch, not SimpleFontHook's `winmm.dll`.
