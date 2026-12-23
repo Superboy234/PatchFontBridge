@@ -9,13 +9,8 @@ try {
         }
     }
     if (!(Test-Path -LiteralPath 'assets\WinmmProxyMaker.ico')) { & (Join-Path $PSScriptRoot 'make-icon.ps1') }
-    $common = @('/nologo','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Xml.Linq.dll','/resource:src\proxy.cpp.in,proxy.cpp','/resource:SimpleFontHook\x32\winmm.dll,sfh.x86','/resource:SimpleFontHook\x64\winmm.dll,sfh.x64','/resource:assets\WinmmProxyMaker.ico,app.icon','/resource:assets\icon-preview.png,app.logo','/win32manifest:src\app.manifest','/win32icon:assets\WinmmProxyMaker.ico','/codepage:65001')
+    $common = @('/nologo','/platform:anycpu','/optimize+','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Xml.Linq.dll','/resource:prebuilt\x86\proxy.dll,proxy.x86','/resource:prebuilt\x64\proxy.dll,proxy.x64','/resource:SimpleFontHook\x32\winmm.dll,sfh.x86','/resource:SimpleFontHook\x64\winmm.dll,sfh.x64','/resource:assets\WinmmProxyMaker.ico,app.icon','/resource:assets\icon-preview.png,app.logo','/win32manifest:src\app.manifest','/win32icon:assets\WinmmProxyMaker.ico','/codepage:65001')
     $common += @(Get-ChildItem -LiteralPath src -Recurse -Filter '*.cs' | Sort-Object FullName | ForEach-Object { $_.FullName })
-    foreach ($arch in @('x86','x64')) {
-        foreach ($proxy in Get-ChildItem -LiteralPath (Join-Path 'prebuilt' $arch) -Filter '*.dll' -ErrorAction SilentlyContinue) {
-            $common += '/resource:'+$proxy.FullName+',proxy.'+$arch+'.'+$proxy.Name
-        }
-    }
     & $compiler /target:winexe /out:PatchFontBridge.exe @common
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     & $compiler /target:exe /out:PatchFontBridge.Cli.exe @common
