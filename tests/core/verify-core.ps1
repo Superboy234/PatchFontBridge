@@ -549,6 +549,16 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         & $set $p 'OverrideFont' $true
         Assert ((& $get (& $read (& $apply $p $off)) $all) -ceq 'True 微軟正黑體 115 100 40 129 False 119 0') 'On again is not complete'
 
+        # Into the file of another game. 0 is a character set of its own (ANSI); -1 means none.
+        $p = & $read $menuIni
+        foreach ($charset in 0, 1, 129, 255) {
+            & $set $p 'Charset' $charset
+            $other = & $apply $p ''
+            Assert ($other.Contains("ForcedCharset=$charset`r`n") -and (& $get (& $read $other) 'Charset') -ceq "$charset") "Character set $charset did not reach another game"
+        }
+        & $set $p 'Charset' -1
+        Assert ((& $get (& $read (& $apply $p $menuIni)) 'Charset') -ceq '-1') 'The character set was not switched off'
+
         # Only the size changes: the menu leaves the font switch off and its placeholder name in the file.
         $size = "[FontHook]`r`nEnableFontHook=1`r`nEnableFaceNameReplace=0`r`nFontNameW=galgame`r`nEnableFontHeightScale=1`r`nFontHeightScale1000=1200`r`nPickerHotkeyVK=121`r`nPickerHotkeyModifiers=3`r`nPickerShowOnStartup=0`r`nPickerRequireGameWindow=1`r`n"
         $p = & $read $size

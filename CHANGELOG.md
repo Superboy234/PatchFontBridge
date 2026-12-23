@@ -22,7 +22,7 @@
 - 檔案被防毒軟體或尚未結束的程式短暫鎖住時會重試；寫入改為原子取代，中途斷電後可以繼續還原。
 - 檔案被其他工具改過時可以強制還原，會先備份那些檔案。備份遺失時會從 `.bak` 或相同內容的檔案找回。
 - 遊戲資料夾移動後仍可還原；紀錄中的路徑若離開遊戲資料夾會被拒絕。
-- 更新時沿用原本的入口、位置與啟動時機，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
+- 更新時沿用原本的入口、位置、啟動時機與原檔處理方式，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
 - 載入失敗時說明可能原因，例如缺少相依 DLL、被防毒軟體隔離或被 Windows 安全性原則封鎖。
 - 遊戲放在 Program Files 之類一般程式不能寫入的資料夾時，以系統管理員身分安裝後也能確認載入結果。
 
@@ -71,7 +71,7 @@
 - Files briefly locked by antivirus software or an exiting program are retried. Files are replaced atomically, and an interrupted operation can still be restored.
 - Files changed by another tool can be restored by force; they are backed up first. A lost backup is recovered from the `.bak` file or an identical copy.
 - A game folder can be moved and still be restored. Recorded paths that leave the game folder are refused.
-- Updating keeps the entry DLL, location, load time and font settings changed in the game. If it fails, the previous installation comes back.
+- Updating keeps the entry DLL, location, load time, the way the original is kept, and font settings changed in the game. If it fails, the previous installation comes back.
 - A failed load is explained, for example by a missing dependency, a quarantined file or a Windows security policy.
 - For a game in a folder that ordinary programs cannot write to, such as Program Files, the load result can be confirmed after an installation as administrator.
 

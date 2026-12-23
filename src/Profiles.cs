@@ -184,7 +184,7 @@ sealed class FontPreset {
         if (Width != now.Width) Put(ini, "EnableFontWidthScale", Width != 100, "FontWidthScale1000", Width * 10);
         if (Spacing != now.Spacing) Put(ini, "EnableFontCharSpacing", Spacing != 0, "FontCharSpacing", Spacing);
         if (Bold != now.Bold) Put(ini, "EnableFontWeight", Bold, "FontWeight", Bold ? 700 : 400);
-        if (Charset != now.Charset) Put(ini, "EnableCharsetReplace", Charset >= 0, "ForcedCharset", Math.Max(1, Charset));
+        if (Charset != now.Charset) Put(ini, "EnableCharsetReplace", Charset >= 0, "ForcedCharset", Charset < 0 ? 1 : Charset);
         return ini.Bytes();
     }
 
