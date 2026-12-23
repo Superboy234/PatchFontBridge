@@ -12,7 +12,7 @@ enum PresetOrigin { Default, User, Game, ExistingIni }
 
 enum GamePhase {
     Empty, NotFound, Analyzing, AnalysisFailed, NoHost, NeedsPatch, PatchRejected, Ready,
-    Waiting, Loaded, LoadFailed, Modified, HostOutdated, LegacyInstall
+    Waiting, Loaded, LoadFailed, Modified, HostOutdated, LegacyInstall, Interrupted
 }
 
 /// <summary>Everything read from disk about one game. Run on a worker thread.</summary>
@@ -359,6 +359,7 @@ sealed class GameSession {
 
     GamePhase InstalledPhase {
         get {
+            if (Record != null && Record.Pending) return GamePhase.Interrupted;
             if (Record != null && Record.Legacy) return GamePhase.LegacyInstall;
             if (Install.Modified.Count > 0) return GamePhase.Modified;
             if (Install.HostOutdated) return GamePhase.HostOutdated;
@@ -371,16 +372,19 @@ sealed class GameSession {
     public bool CanInstall {
         get {
             if (scanning || !found || checkingPatch || PatchProblem != null || PatchPath.Length == 0 || SelectedHost == null || PresetProblem != null) return false;
-            return !Install.Installed || Phase != GamePhase.LegacyInstall;
+            return !Install.Installed || !NeedsRestore;
         }
     }
+
+    /// <summary>The present installation cannot be updated; restoring is the only way on.</summary>
+    public bool NeedsRestore { get { return Phase == GamePhase.LegacyInstall || Phase == GamePhase.Interrupted || Phase == GamePhase.Modified; } }
 
     /// <summary>A copy of every choice, so later edits cannot change what the user is asked to confirm.</summary>
     public InstallRequest CreateRequest() {
         if (!CanInstall) throw new InvalidOperationException(L.T("還不能安裝。", "Not ready to install."));
         return new InstallRequest {
-            Game = GamePath, Patch = PatchPath, PatchOrigin = PatchOrigin, Host = Host, Placement = Placement, OriginalMode = OriginalMode,
-            Startup = Startup, Preset = Copy(Preset), Record = Record, InstalledVersion = Install.Installed ? Install.Version : null
+            Game = GamePath, Patch = PatchPath, PatchOrigin = PatchOrigin, Host = Host, HostEvidence = SelectedHost.Evidence, Placement = Placement, OriginalMode = OriginalMode,
+            Startup = Startup, Preset = Copy(Preset), Record = Record
         };
     }
 }

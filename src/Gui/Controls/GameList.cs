@@ -45,13 +45,13 @@ sealed class GameList : ListBox {
         Theme theme = ui.Theme;
         bool selected = (e.State & DrawItemState.Selected) != 0;
         using (var back = new SolidBrush(BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
-        var tile = new Rectangle(e.Bounds.X + ui.S(8), e.Bounds.Y + ui.S(1), e.Bounds.Width - ui.S(16), e.Bounds.Height - ui.S(2));
+        var tile = new Rectangle(e.Bounds.X + ui.S(10), e.Bounds.Y + ui.S(1), e.Bounds.Width - ui.S(20), e.Bounds.Height - ui.S(2));
         bool focus = selected && Focused && (e.State & DrawItemState.NoFocusRect) == 0;
         if (selected) Shapes.Fill(e.Graphics, ui, tile, 6, theme.Selected, focus ? theme.Link : theme.Selected, focus ? 2 : 1);
         Color main = item.Missing ? theme.Disabled : selected ? theme.OnSelected : theme.Text;
         Color sub = item.Missing ? theme.Disabled : selected && theme.HighContrast ? theme.OnSelected : theme.Muted;
         const TextFormatFlags Line = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-        var name = new Rectangle(tile.X + ui.S(10), tile.Y + ui.S(4), tile.Width - ui.S(20), ui.S(20));
+        var name = new Rectangle(tile.X + ui.S(6), tile.Y + ui.S(4), tile.Width - ui.S(12), ui.S(20));
         TextRenderer.DrawText(e.Graphics, item.Name, Font, name, main, Line);
         name.Offset(0, ui.S(19));
         TextRenderer.DrawText(e.Graphics, item.Missing ? L.T("找不到檔案", "File not found") : item.File, ui.Small, name, sub, Line);

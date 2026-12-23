@@ -24,7 +24,7 @@ sealed partial class MainForm : Form {
 #pragma warning restore 0414
     readonly List<Control> viewPanels = new List<Control>();
 
-    static readonly Size FullSize = new Size(980, 740), MiniSize = new Size(620, 460);
+    static readonly Size FullSize = new Size(980, 780), MiniSize = new Size(620, 460);
 
     readonly GameSession session = new GameSession();
     readonly Preferences preferences = Preferences.Load();
@@ -53,7 +53,6 @@ sealed partial class MainForm : Form {
         AllowDrop = true;
         using (Stream icon = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.icon")) if (icon != null) Icon = new Icon(icon, new Size(256, 256));
         SampleText = L.T("「夢想與約定，在這座城市綻放。」", "“Dreams and promises bloom in this city.”") + Environment.NewLine + "繁體中文 · 简体中文 · 日本語の文字" + Environment.NewLine + "ABC abc 0123456789";
-        logText.Append(L.T("選擇遊戲後會自動分析。分析只讀取檔案，不會變更任何東西。", "Choosing a game analyzes it automatically. That only reads files and changes nothing."));
 
         Build();
         PlaceWindow();
@@ -96,7 +95,7 @@ sealed partial class MainForm : Form {
         BuildSidebar();
         BuildTopBar();
         installPage = new InstallPage(ui, this);
-        installPage.SetLog(logText.ToString());
+        ShowLog();
         game = installPage.GameBox;
         foreach (Page page in new Page[] { installPage, new FontPage(ui, this), new HelpPage(ui, this) }) {
             // Hidden pages get their windows when they are opened, which makes a rebuild much faster.
@@ -132,7 +131,7 @@ sealed partial class MainForm : Form {
         heading.Add(TextBlock.Hint(ui, L.T("最近的遊戲", "Recent games")), Box.Fill);
         var add = heading.Add(new ActionButton(ui, L.T("開啟", "Open"), ButtonKind.Quiet) { Name = "open", Glyph = Glyph.Plus, AccessibleName = L.T("開啟遊戲 EXE", "Open a game EXE") });
         add.Click += delegate { BrowseGame(); };
-        recentEmpty = sidebar.Add(TextBlock.Hint(ui, L.T("分析過的遊戲會列在這裡，方便切換。", "Games you analyze are listed here so you can switch quickly.")));
+        recentEmpty = sidebar.Add(TextBlock.Hint(ui, L.T("分析過的遊戲會列在這裡。", "Games you analyze are listed here.")));
 
         recentList = new GameList(ui) { Name = "recentList" };
         recentList.SelectedIndexChanged += delegate {
@@ -261,9 +260,10 @@ sealed partial class MainForm : Form {
         recentList.Visible = side && preferences.Games.Count > 0;
         if (side) {
             int head = sidebar.GetPreferredSize(new Size(left, 0)).Height;
-            sidebar.SetBounds(0, 0, left, height);
+            // The list continues the sidebar below its header.
+            sidebar.SetBounds(0, 0, left, recentList.Visible ? head : height);
             sidebar.PerformLayout();
-            recentList.SetBounds(ui.S(4), head, left - ui.S(8), Math.Max(0, height - head - ui.S(8)));
+            recentList.SetBounds(0, head, left, Math.Max(0, height - head));
         }
         int top = topBar.GetPreferredSize(new Size(width, 0)).Height;
         topBar.SetBounds(left, 0, width, top);

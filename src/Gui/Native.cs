@@ -37,6 +37,7 @@ static class Native {
     [DllImport("user32.dll")] static extern bool GetComboBoxInfo(IntPtr combo, ref ComboBoxInfo info);
     [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr window, string application, string classes);
 
     /// <summary>DPI of the monitor the window is on, or 0 when Windows cannot tell.</summary>
@@ -71,8 +72,10 @@ static class Native {
         list = known ? info.List : IntPtr.Zero;
     }
 
-    public static void Place(IntPtr window, Rectangle bounds) {
+    public static void Place(IntPtr window, Rectangle bounds, bool visible) {
+        const int Hide = 0, ShowWithoutActivating = 8;
         MoveWindow(window, bounds.X, bounds.Y, bounds.Width, bounds.Height, true);
+        ShowWindow(window, visible ? ShowWithoutActivating : Hide);
     }
 
     // GDI text, used by the font preview because SimpleFontHook works on GDI fonts.

@@ -38,7 +38,7 @@ sealed class ReviewContent {
         c.Files(L.T("會變動的檔案", "Files that change"), plan.Items);
         c.Say(L.T("原漢化 DLL", "Original patch DLL"), plan.OriginalNote);
         c.Say(L.T("字型與快捷鍵", "Font and hotkey"), Describe(r.Preset));
-        c.Say(L.T("啟動時機", "Load time"), Describe(r.Startup, r.Host));
+        c.Say(L.T("載入入口與啟動時機", "Entry DLL and load time"), r.Host + L.T("（", " (") + r.HostEvidence + L.T("）", ")") + "\n" + Describe(r.Startup));
         return c;
     }
 
@@ -84,12 +84,11 @@ sealed class ReviewContent {
         return text + L.T("。選單快捷鍵 " + p.HotkeyText() + "，啟動時不顯示選單。", ". Menu hotkey " + p.HotkeyText() + "; the menu stays hidden at startup.");
     }
 
-    static string Describe(StartupMode mode, string host) {
-        string via = L.T("，經由 " + host + "。", ", through " + host + ".");
+    static string Describe(StartupMode mode) {
         switch (mode) {
-            case StartupMode.Deferred: return L.T("背景執行緒", "Background thread") + via;
-            case StartupMode.Early: return L.T("DllMain 內", "Inside DllMain") + via;
-            default: return L.T("進入點前（建議）", "Before the entry point (recommended)") + via;
+            case StartupMode.Deferred: return L.T("背景執行緒", "Background thread");
+            case StartupMode.Early: return L.T("DllMain 內", "Inside DllMain");
+            default: return L.T("進入點前（建議）", "Before the entry point (recommended)");
         }
     }
 }
@@ -158,7 +157,7 @@ sealed class ReviewDialog : Form {
         card.Padding = new Padding(ui.S(16), ui.S(12), ui.S(16), ui.S(12));
         card.Add(TextBlock.Hint(ui, section.Heading));
         if (section.Text.Length > 0) card.Add(section.IsPath ? new TextBlock(ui, section.Text, ui.BodyBold) : TextBlock.Body(ui, section.Text));
-        int label = section.Files.Count == 0 ? 0 : section.Files.Max(f => TextRenderer.MeasureText(ActionText(f.Action), ui.BodyBold).Width) + ui.S(6);
+        int label = section.Files.Count == 0 ? 0 : section.Files.Max(f => ui.Measure(ActionText(f.Action), ui.BodyBold).Width) + ui.S(12);
         foreach (PlanItem item in section.Files) {
             Box row = card.Add(Box.Row(ui, 8));
             row.AlignTop = true;

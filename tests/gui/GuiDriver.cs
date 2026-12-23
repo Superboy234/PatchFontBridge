@@ -17,7 +17,7 @@ using System.Xml.Linq;
 
 static class GuiDriver {
     static Assembly tool;
-    static string obj, games, output, screenshots, group;
+    static string fixtures, games, output, screenshots, group;
     static int passed;
     static readonly List<string> failures = new List<string>();
 
@@ -45,7 +45,7 @@ static class GuiDriver {
     static int Main(string[] args) {
         Console.OutputEncoding = new UTF8Encoding(false);
         if (args[0] != "--child") return OnOwnDesktop(args);
-        obj = args[1]; games = args[2]; output = args[3]; screenshots = args[4]; group = args[5];
+        fixtures = args[1]; games = args[2]; output = args[3]; screenshots = args[4]; group = args[5];
         // Fixed language, so the results do not depend on the computer.
         Environment.SetEnvironmentVariable("PFB_LANG", "zh");
         tool = Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PatchFontBridge.exe"));
@@ -72,7 +72,7 @@ static class GuiDriver {
     /// <summary>Starts this program again on a desktop nobody sees.</summary>
     static int OnOwnDesktop(string[] args) {
         const uint AllAccess = 0x01FF;
-        const uint Timeout = 20 * 60 * 1000;
+        const uint Timeout = 18 * 60 * 1000;
         string name = "pfb-gui-" + Guid.NewGuid().ToString("N");
         IntPtr desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, AllAccess, IntPtr.Zero);
         if (desktop == IntPtr.Zero) { Console.Error.WriteLine("Cannot create a desktop: " + Marshal.GetLastWin32Error()); return 3; }
@@ -170,29 +170,28 @@ static class GuiDriver {
 
     static string gameA, gameB, gameC, gameNoHost, patchA, patchB, patchOther64, patchOther32;
 
-    static string Game(string folder, string exe) {
-        string root = Path.Combine(games, folder), target = Path.Combine(root, "game.exe");
-        Directory.CreateDirectory(root);
-        File.Copy(Path.Combine(obj, exe), target, true);
+    static string Copy(string source, string target) {
+        Directory.CreateDirectory(Path.GetDirectoryName(target));
+        File.Copy(source, target, true);
         return target;
     }
 
-    static string Patch(string game, string relative, string dll) {
-        string target = Path.Combine(Path.GetDirectoryName(game), relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(target));
-        File.Copy(Path.Combine(obj, dll), target, true);
+    static string Game(string folder, string arch) { return Copy(Path.Combine(fixtures, arch, "fixture.exe"), Path.Combine(games, folder, "game.exe")); }
+
+    /// <summary>Data after the last section makes every patch a different file that still loads.</summary>
+    static string Patch(string target, string arch, string mark) {
+        Copy(Path.Combine(fixtures, arch, "patch.dll"), target);
+        using (var file = new FileStream(target, FileMode.Append)) file.Write(Encoding.ASCII.GetBytes(mark), 0, mark.Length);
         return target;
     }
 
     static void MakeGames() {
-        gameA = Game("Sample Game", "game-x64.exe"); patchA = Patch(gameA, "winmm.dll", "patch-x64-1.dll");
-        gameB = Game("Another Game", "game-x86.exe"); patchB = Patch(gameB, @"dll\winmm.dll", "patch-x86-1.dll");
-        gameC = Game("No Patch Game", "game-x64.exe");
-        gameNoHost = Game("Launcher Only", "game-nohost.exe");
-        patchOther64 = Path.Combine(games, "Downloads", "winmm.dll"); patchOther32 = Path.Combine(games, "Downloads", "patch32.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(patchOther64));
-        File.Copy(Path.Combine(obj, "patch-x64-2.dll"), patchOther64, true);
-        File.Copy(Path.Combine(obj, "patch-x86-2.dll"), patchOther32, true);
+        gameA = Game("Sample Game", "x64"); patchA = Patch(Path.Combine(games, "Sample Game", "winmm.dll"), "x64", "A");
+        gameB = Game("Another Game", "x86"); patchB = Patch(Path.Combine(games, "Another Game", "dll", "winmm.dll"), "x86", "B");
+        gameC = Game("No Patch Game", "x64");
+        // This program is a .NET one and imports no system DLL directly.
+        gameNoHost = Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(games, "Launcher Only", "game.exe"));
+        patchOther64 = Patch(Path.Combine(games, "Downloads", "winmm.dll"), "x64", "other"); patchOther32 = Patch(Path.Combine(games, "Downloads", "patch32.dll"), "x86", "other");
     }
 
     static string Hash(string file) { using (var sha = SHA256.Create()) using (var s = File.OpenRead(file)) return BitConverter.ToString(sha.ComputeHash(s)); }
@@ -456,7 +455,7 @@ static class GuiDriver {
 
     static void InstallChecks() {
         Title("Review, install, start, restore (32-bit fixture, patch in a subfolder)");
-        string root = Path.GetDirectoryName(gameB), before = Snapshot(root);
+        string root = Path.GetDirectoryName(gameB), before = Snapshot(root), patchBytes = Hash(patchB);
         Form form = NewForm();
         Choose(form, gameA);
         Choose(form, gameB);
@@ -477,7 +476,7 @@ static class GuiDriver {
         XElement record = XDocument.Load(Path.Combine(root, ".WinmmProxyMaker", "install.xml")).Root;
         Same(patchB, (string)record.Attribute("SourcePatch"), "B was installed from B's patch");
         string payload = Path.Combine(root, "dll", (string)record.Attribute("Payload"));
-        Same(Hash(Path.Combine(obj, "patch-x86-1.dll")), Hash(payload), "the installed copy has the bytes of B's patch");
+        Same(patchBytes, Hash(payload), "the installed copy has the bytes of B's patch");
         foreach (XElement f in record.Elements("File")) {
             string target = ((string)f.Attribute("Target")).Substring(root.Length + 1);
             Check(planned.Contains(target), "the review had announced " + target);
@@ -501,8 +500,9 @@ static class GuiDriver {
         AnswerReview(d => planned = AllText(d), "confirm");
         ((Button)Find(form, "update")).PerformClick();
         Pump(200);
-        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "the update finishes: " + Phase(form));
+        Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "the update finishes: " + Phase(form) + " / " + BannerTitle(form) + " / " + Describe(form));
         Check(planned.Contains("確認更新"), "its review says it is an update");
+        Check(planned.Contains(@"dll\winmm.dll.bak") && File.Exists(patchB + ".bak"), "it names the backup the original gets again");
         AnswerReview(d => planned = AllText(d), "confirm");
         ((Button)Find(form, "restore")).PerformClick();
         Pump(200);
@@ -511,6 +511,12 @@ static class GuiDriver {
         Same(before, after, "every file is back as it was");
         Same(patchB, PatchBox(form), "and B's patch is found again");
         Close(form);
+    }
+
+    static string Describe(Form form) {
+        object notice = Get(form, "Notice");
+        return "update enabled " + Find(form, "update").Enabled + ", visible " + Find(form, "update").Visible + ", can install " + Get(form, "session.CanInstall") + ", patch " + Get(form, "session.PatchOrigin") + " " + Get(form, "session.PatchProblem")
+            + (notice == null ? "" : ", notice " + Get(notice, "Title") + ": " + Get(notice, "Detail"));
     }
 
     // ---- States -----------------------------------------------------------------------------
@@ -522,7 +528,7 @@ static class GuiDriver {
         return state;
     }
 
-    static object Record(string game, string patch, bool ran, int patchError) {
+    static object Record(string game, string patch, bool ran) {
         object record = New("InstallRecord");
         string root = Path.GetDirectoryName(game);
         Set(record, "Root", root); Set(record, "Host", "version.dll"); Set(record, "SourcePatch", patch); Set(record, "Payload", "translation_patch_8c1f03ab.dll"); Set(record, "ProxyLog", Path.Combine(root, "version.dll.proxy.log"));
@@ -534,11 +540,7 @@ static class GuiDriver {
             if (file[2] == "1") Set(f, "VisibleBackup", Path.Combine(root, file[0] + ".bak"));
             ((IList)Get(record, "Files")).Add(f);
         }
-        if (ran) {
-            object run = New("LastRun");
-            Set(run, "When", new DateTime(2026, 1, 15, 20, 30, 0)); Set(run, "PatchError", patchError); Set(run, "FontError", 0);
-            Set(record, "LastRun", run);
-        }
+        if (ran) Set(record, "LastRun", new DateTime(2026, 1, 15, 20, 30, 0));
         return record;
     }
 
@@ -564,14 +566,15 @@ static class GuiDriver {
         }
         if (state == "AnalysisFailed") { Set(scan, "Analysis", null); Set(scan, "AnalysisError", English ? "Not a valid PE file" : "不是有效的 PE 檔案"); }
         string root = Path.GetDirectoryName(game);
-        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall") {
+        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall" || state == "Interrupted") {
             object install = state == "Loaded" ? InstallState(true, English ? "Loaded" : "漢化與 SimpleFontHook 已成功載入", false)
-                : state == "LoadFailed" ? InstallState(false, English ? "The patch was not loaded." : "載入未成功，請查看說明或記錄", false)
+                : state == "LoadFailed" ? InstallState(false, English ? "The patch failed to load: a DLL it depends on is missing (error 126)" : "漢化補丁載入失敗：找不到它需要的其他 DLL（錯誤 126）", false)
                 : state == "Modified" ? InstallState(false, "", false, Path.Combine(root, "version.dll"), Path.Combine(root, "winmm.dll"))
                 : InstallState(false, "", state == "HostOutdated");
             Set(install, "SourcePatch", patchA);
-            object record = Record(game, patchA, state == "Loaded" || state == "LoadFailed", state == "LoadFailed" ? 126 : 0);
+            object record = Record(game, patchA, state == "Loaded" || state == "LoadFailed");
             Set(record, "Legacy", state == "LegacyInstall");
+            Set(record, "Pending", state == "Interrupted");
             Set(scan, "Install", install); Set(scan, "Record", record);
         }
         int ticket = (int)Call(s, "BeginScan", false);
@@ -583,7 +586,7 @@ static class GuiDriver {
         if (state == "Error") Call(form, "Tell", Value("Tone", "Error"), English ? "The operation did not finish" : "操作沒有完成", English ? "A file is in use. Close the game and its launcher, then try again." : "有檔案正在使用中。請關閉遊戲和啟動器後再試一次。");
     }
 
-    static readonly string[] AllStates = { "Empty", "NotFound", "Analyzing", "AnalysisFailed", "NoHost", "NeedsPatch", "PatchRejected", "Ready", "Waiting", "Loaded", "LoadFailed", "Modified", "HostOutdated", "LegacyInstall" };
+    static readonly string[] AllStates = { "Empty", "NotFound", "Analyzing", "AnalysisFailed", "NoHost", "NeedsPatch", "PatchRejected", "Ready", "Waiting", "Loaded", "LoadFailed", "Modified", "HostOutdated", "LegacyInstall", "Interrupted" };
 
     static void StateChecks() {
         Title("Every state: phase, banner, one main action");
@@ -610,7 +613,7 @@ static class GuiDriver {
 
         Title("Restore with modified files");
         object install = InstallState(false, "", false, Path.Combine(Path.GetDirectoryName(gameA), "version.dll"));
-        object content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false, 0), install);
+        object content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), install);
         Same("備份後還原", Get(content, "Confirm"), "the button says what happens");
         Check(((string)Get(content, "Warning")).Contains("1 個檔案"), "the warning counts the files");
         Same(true, Get(content, "Danger"), "Enter does not confirm it");
@@ -664,7 +667,7 @@ static class GuiDriver {
         Check(Until(() => Settled(form), 60) && PatchBox(form) == patchOther32, "dropping a DLL sets the patch of this game");
         Drop(form, true, gameC, patchOther64);
         Check(Until(() => Settled(form), 60) && PatchBox(form) == patchOther64 && (string)Get(form, "session.GamePath") == gameC, "dropping both sets both");
-        Drop(form, false, Path.Combine(obj, "fixture-game.cpp"));
+        Drop(form, false, Path.Combine(games, "Downloads"));
         Same(gameC, Get(form, "session.GamePath"), "other files change nothing");
         Close(form);
         form = NewForm();
@@ -700,7 +703,11 @@ static class GuiDriver {
         var overlay = (Control)Get(form, "overlay");
         Same(true, overlay.Visible, "the overlay appears for " + string.Join(" + ", files.Select(Path.GetFileName)));
         Same(accepted ? DragDropEffects.Copy : DragDropEffects.None, e.Effect, "and the drop is " + (accepted ? "accepted" : "refused"));
-        Render(form, "drop-" + (accepted ? "accepted" : "refused"));
+        // Drawn on its own: DrawToBitmap paints siblings in the wrong order.
+        using (var picture = new Bitmap(overlay.Width, overlay.Height)) {
+            overlay.DrawToBitmap(picture, overlay.ClientRectangle);
+            picture.Save(Path.Combine(output, "drop-" + (accepted ? "accepted" : "refused") + ".png"), ImageFormat.Png);
+        }
         Call(form, "OnDragDrop", e);
         Same(false, overlay.Visible, "the overlay goes away");
     }
@@ -746,15 +753,18 @@ static class GuiDriver {
     static List<string> Clipped(Form form) {
         var problems = new List<string>();
         const TextFormatFlags Plain = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        // With a device context, as for painting: without one TextRenderer adds padding whatever the flags say.
+        using (var surface = new Bitmap(1, 1))
+        using (Graphics dc = Graphics.FromImage(surface))
         foreach (Control c in Walk(form)) {
             string kind = c.GetType().Name;
             var parent = c.Parent;
             if (c.Text.Length > 0 && (kind == "TextBlock" || c is ButtonBase || c is ComboBox)) {
                 measured++;
-                int width = TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, Plain).Width;
+                int width = TextRenderer.MeasureText(dc, c.Text, c.Font, Size.Empty, Plain).Width;
                 bool cut = false;
                 if (kind == "TextBlock") cut = (bool)Get(c, "SingleLine") ? width > c.Width && string.IsNullOrEmpty(((ToolTip)Get(form, "ui.Tips")).GetToolTip(c))
-                    : TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, int.MaxValue), Plain | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height > c.Height;
+                    : TextRenderer.MeasureText(dc, c.Text, c.Font, new Size(c.Width, int.MaxValue), Plain | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height > c.Height;
                 else if (kind == "ActionButton") cut = width > c.Width - 8;
                 else if (kind == "CheckOption" || kind == "RadioOption") cut = (bool)Get(c, "IsCut");
                 else if (kind == "HotkeyBox") cut = width > c.Width - 16;
@@ -800,7 +810,8 @@ static class GuiDriver {
                     SetDpi(form, dpi, 980, 740);
                     string suffix = (dark ? "dark" : "light") + "-" + (english ? "en" : "zh") + "-" + dpi;
                     var problems = new List<string>();
-                    foreach (string state in AllStates.Concat(new[] { "Busy", "Error" })) {
+                    // Both themes share one layout, so the light one only shows the main states.
+                    foreach (string state in dark ? AllStates.Concat(new[] { "Busy", "Error" }) : new[] { "Empty", "Ready" }) {
                         Show(form, state);
                         SelectPage(form, 0);
                         problems.AddRange(Clipped(form).Select(p => state + ": " + p));
@@ -868,7 +879,7 @@ static class GuiDriver {
         if (kind == "install") {
             object request = Call(Session(form), "CreateRequest");
             content = CallStatic("ReviewContent", "ForInstall", request, CallStatic("InstallPlan", "ForInstall", request));
-        } else content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false, 0), InstallState(false, "", false, Path.Combine(Path.GetDirectoryName(gameA), "version.dll")));
+        } else content = CallStatic("ReviewContent", "ForRestore", gameA, Record(gameA, patchA, false), InstallState(false, "", false, Path.Combine(Path.GetDirectoryName(gameA), "version.dll")));
         if (neutral) foreach (object section in (IList)Get(content, "Sections")) {
             Set(section, "Text", Neutral((string)Get(section, "Text")));
             foreach (object file in (IList)Get(section, "Files")) Set(file, "Path", Neutral((string)Get(file, "Path")));

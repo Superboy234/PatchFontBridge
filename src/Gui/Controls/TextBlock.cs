@@ -57,7 +57,7 @@ sealed class TextBlock : Control {
 
     Size Measure(int width) {
         TextFormatFlags flags = Flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);
-        return TextRenderer.MeasureText(Text, Font, new Size(width, int.MaxValue), flags);
+        return ui.Measure(Text, Font, width, flags);
     }
 
     public override Size GetPreferredSize(Size proposed) {

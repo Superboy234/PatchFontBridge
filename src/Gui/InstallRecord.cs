@@ -17,22 +17,21 @@ sealed class RecordedFile {
     public bool Retired;
 }
 
-/// <summary>What the proxy logged the last time the game ran after the installation.</summary>
-sealed class LastRun {
-    public DateTime When;
-    public int? PatchError, FontError;
-}
-
 /// <summary>The parts of an installation the interface explains to the user. Read-only; Integration owns the file.</summary>
 sealed class InstallRecord {
     public const string TranslationFolder = "漢化補丁";
     public string Marker = "", Root = "", Host = "", Folder = "", Payload = "", SourcePatch = "", ProxyLog = "";
     public bool Legacy;
+    /// <summary>The installation was interrupted and has to be restored.</summary>
+    public bool Pending;
     public FontPreset Preset;
     public StartupMode? Startup;
     public DateTime InstalledAt;
-    public LastRun LastRun;
+    /// <summary>When the proxy last wrote its log since the installation, or null.</summary>
+    public DateTime? LastRun;
     public readonly List<RecordedFile> Files = new List<RecordedFile>();
+    /// <summary>Logs the installation created, relative to the game folder; restoring deletes them.</summary>
+    public readonly List<string> Logs = new List<string>();
 
     /// <summary>The placement option that produces the same folder again.</summary>
     public string Placement {
@@ -65,7 +64,7 @@ sealed class InstallRecord {
         XElement x = XDocument.Load(marker).Root;
         string proxy = (string)x.Attribute("PrimaryProxy") ?? "";
         var record = new InstallRecord {
-            Marker = marker, Root = root, Legacy = (string)x.Attribute("Format") != "2",
+            Marker = marker, Root = root, Legacy = (string)x.Attribute("Format") != "2", Pending = (string)x.Attribute("State") == "pending",
             Host = Path.GetFileName(proxy), Folder = Path.GetDirectoryName(proxy.Length == 0 ? "x" : proxy) ?? "",
             Payload = (string)x.Attribute("Payload") ?? "", SourcePatch = (string)x.Attribute("SourcePatch") ?? "",
             ProxyLog = proxy.Length == 0 ? "" : Path.Combine(root, proxy) + ".proxy.log"
@@ -76,20 +75,25 @@ sealed class InstallRecord {
         string installed = (string)x.Attribute("InstalledAt");
         if (installed != null) record.InstalledAt = DateTime.Parse(installed, null, System.Globalization.DateTimeStyles.RoundtripKind);
         foreach (XElement f in x.Elements("File")) record.Files.Add(ParseFile(f, record));
+        if (x.Element("Logs") != null) foreach (XElement log in x.Element("Logs").Elements("Log")) record.Logs.Add(Relative((string)log.Attribute("Path") ?? "", root));
         record.LastRun = ReadLastRun(record);
         return record;
     }
 
     static RecordedFile ParseFile(XElement f, InstallRecord record) {
         string target = (string)f.Attribute("Target") ?? Path.Combine(record.Root, (string)f.Attribute("Name") ?? "");
-        string prefix = record.Root.TrimEnd('\\') + "\\";
         var file = new RecordedFile {
             Target = target, Existed = (bool?)f.Attribute("Existed") ?? false, Retired = (bool?)f.Attribute("Retired") ?? false,
             VisibleBackup = (string)f.Attribute("VisibleBackup") ?? "",
-            Relative = target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? target.Substring(prefix.Length) : target
+            Relative = Relative(target, record.Root)
         };
         file.Role = RoleOf(file, record);
         return file;
+    }
+
+    static string Relative(string path, string root) {
+        string prefix = root.TrimEnd('\\') + "\\";
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path.Substring(prefix.Length) : path;
     }
 
     static string RoleOf(RecordedFile file, InstallRecord record) {
@@ -105,17 +109,11 @@ sealed class InstallRecord {
         return L.T("載入代理，負責載入漢化", "Proxy that loads the patch");
     }
 
-    static LastRun ReadLastRun(InstallRecord record) {
+    static DateTime? ReadLastRun(InstallRecord record) {
         if (record.ProxyLog.Length == 0 || !File.Exists(record.ProxyLog)) return null;
         DateTime written = File.GetLastWriteTimeUtc(record.ProxyLog);
         if (written < record.InstalledAt.ToUniversalTime()) return null;
-        string line = Tail(record.ProxyLog).LastOrDefault(l => l.Trim().Length > 0) ?? "";
-        return new LastRun { When = written.ToLocalTime(), PatchError = Number(line, "load_error"), FontError = Number(line, "font_error") };
-    }
-
-    static int? Number(string line, string key) {
-        Match match = Regex.Match(line, key + @"=(\d{1,9})(?:\s|$)");
-        return match.Success ? int.Parse(match.Groups[1].Value) : (int?)null;
+        return written.ToLocalTime();
     }
 
     /// <summary>The hotkey SimpleFontHook really registered in the last run, or null.</summary>

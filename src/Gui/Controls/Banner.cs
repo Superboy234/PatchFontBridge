@@ -16,6 +16,8 @@ sealed class BannerContent {
     public Glyph Glyph;
     public Tone Tone;
     public string Title = "", Detail = "";
+    /// <summary>What to do next, below the points.</summary>
+    public string Advice = "";
     public readonly List<string> Points = new List<string>();
     public readonly List<BannerAction> Actions = new List<BannerAction>();
 
@@ -29,14 +31,14 @@ sealed class BannerContent {
     public BannerContent Offer(string text, Action run) { Actions.Add(new BannerAction(text, run)); return this; }
 
     public string Signature {
-        get { return Glyph + "\n" + Tone + "\n" + Title + "\n" + Detail + "\n" + string.Join("\n", Points) + "\n" + string.Join("\n", Actions.ConvertAll(a => a.Text)); }
+        get { return Glyph + "\n" + Tone + "\n" + Title + "\n" + Detail + "\n" + string.Join("\n", Points) + "\n" + Advice + "\n" + string.Join("\n", Actions.ConvertAll(a => a.Text)); }
     }
 }
 
 /// <summary>What the current state means and what happens next: icon, title, explanation, details and at most a few actions.</summary>
 sealed class Banner : Box {
     readonly GlyphView icon;
-    readonly TextBlock title, detail;
+    readonly TextBlock title, detail, advice;
     readonly Box text, points, actions;
     string signature = "";
 
@@ -52,7 +54,8 @@ sealed class Banner : Box {
         detail = text.Add(TextBlock.Body(ui, ""));
         points = text.Add(Column(ui, 4));
         points.Padding = new Padding(0, ui.S(4), 0, 0);
-        actions = text.Add(Row(ui, 4));
+        advice = text.Add(TextBlock.Body(ui, ""));
+        actions = text.Add(Row(ui, 16));
         actions.Padding = new Padding(0, ui.S(4), 0, 0);
         actions.Margin = Padding.Empty;
     }
@@ -76,10 +79,13 @@ sealed class Banner : Box {
         }
         text.Show(points, content.Points.Count > 0);
 
+        advice.Set(content.Advice, Tone.Neutral);
+        text.Show(advice, content.Advice.Length > 0);
+
         actions.Clear();
         foreach (BannerAction action in content.Actions) {
             BannerAction current = action;
-            var button = actions.Add(new ActionButton(Ui, action.Text, ButtonKind.Quiet));
+            var button = actions.Add(new ActionButton(Ui, action.Text, ButtonKind.Quiet) { Flush = true });
             button.Click += delegate { current.Run(); };
         }
         text.Show(actions, content.Actions.Count > 0);

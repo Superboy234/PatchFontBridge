@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -16,7 +15,7 @@ sealed class PlanItem {
 
 /// <summary>One confirmed set of choices. Nothing in here follows the window afterwards.</summary>
 sealed class InstallRequest {
-    public string Game, Patch, Host, Placement, OriginalMode, InstalledVersion;
+    public string Game, Patch, Host, HostEvidence, Placement, OriginalMode;
     public PatchOrigin PatchOrigin;
     public StartupMode Startup;
     public FontPreset Preset;
@@ -81,8 +80,8 @@ sealed class InstallPlan {
         foreach (var target in targets) {
             string full = Path.Combine(r.Root, target.Key);
             bool ours = r.IsUpdate && r.Record.Owns(full), exists = File.Exists(full), isPatch = Same(full, r.Patch);
-            bool backup = !ours && exists && keepBackups && full.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !isPatch;
-            string note = target.Value + (backup ? L.T("。原檔另存為 " + BackupName(full), ". The existing file is kept as " + BackupName(full)) : "");
+            bool backup = !ours && exists && keepBackups && !full.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) && !isPatch;
+            string note = target.Value + (backup ? L.T("。原檔另存為 " + BackupName(r, full), ". The existing file is kept as " + BackupName(r, full)) : "");
             plan.Add(ours || (exists && target.Key == "FontHook.ini") ? FileAction.Update : exists ? FileAction.Replace : FileAction.Add, target.Key, note);
         }
         if (r.IsUpdate) plan.AddLeftovers(r, targets.Keys);
@@ -93,9 +92,10 @@ sealed class InstallPlan {
 
     static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 
-    static string BackupName(string file) {
-        string name = Path.GetFileName(file);
-        return File.Exists(file + ".bak") ? name + L.T(".<編號>.bak", ".<number>.bak") : name + ".bak";
+    /// <summary>The name shown for the visible backup. An update restores first, which frees the names of its own backups.</summary>
+    static string BackupName(InstallRequest r, string file) {
+        bool taken = File.Exists(file + ".bak") && !(r.IsUpdate && r.Record.Owns(file + ".bak"));
+        return Path.GetFileName(file) + (taken ? L.T(".（編號）.bak", ".(number).bak") : ".bak");
     }
 
     string PayloadName(InstallRequest r) {
@@ -128,7 +128,7 @@ sealed class InstallPlan {
             Add(FileAction.Keep, shown, L.T("原漢化 DLL", "Original patch DLL"));
             return;
         }
-        string backup = BackupName(r.Patch), target = Path.Combine(Path.GetDirectoryName(shown), backup);
+        string backup = BackupName(r, r.Patch), target = Path.Combine(Path.GetDirectoryName(shown), backup);
         if (keepBackups) {
             OriginalNote = L.T("改名為 " + backup + "，留在原本的資料夾。", "Renamed to " + backup + " in its own folder.");
             Add(FileAction.Move, shown, L.T("原漢化 DLL，改名為 " + target, "Original patch DLL, renamed to " + target));
@@ -146,6 +146,7 @@ sealed class InstallPlan {
             plan.Add(file.Existed ? FileAction.Restore : FileAction.Remove, file.Relative, note);
             if (file.VisibleBackup.Length > 0) plan.Add(FileAction.Remove, Path.GetFileName(file.VisibleBackup), L.T("原檔已放回，不再需要這份備份", "No longer needed once the original is back"));
         }
+        foreach (string log in record.Logs) if (File.Exists(Path.Combine(record.Root, log))) plan.Add(FileAction.Remove, log, L.T("執行記錄", "Log file"));
         return plan;
     }
 }
@@ -161,19 +162,6 @@ static class Problems {
             return L.T("有檔案正在使用中。請關閉遊戲和啟動器後再試一次。", "A file is in use. Close the game and its launcher, then try again.") + "\n" + e.Message;
         if (e.HResult == DiskFull) return L.T("磁碟空間不足。", "The disk is full.") + "\n" + e.Message;
         return e.Message;
-    }
-
-    /// <summary>What a load_error or font_error number in the proxy log means.</summary>
-    public static string LoadError(int code) {
-        const int FileNotFound = 2, AccessDenied = 5, ModuleNotFound = 126, DllInitFailed = 1114, BadImage = 193;
-        switch (code) {
-            case FileNotFound:
-            case ModuleNotFound: return L.T("找不到這個 DLL，或缺少它需要的其他 DLL（錯誤 " + code + "）", "the DLL or another DLL it needs is missing (error " + code + ")");
-            case AccessDenied: return L.T("存取被拒，可能被防毒軟體擋下（錯誤 5）", "access denied, possibly blocked by antivirus software (error 5)");
-            case BadImage: return L.T("位元數不符或檔案損壞（錯誤 193）", "wrong architecture or damaged file (error 193)");
-            case DllInitFailed: return L.T("DLL 自己的初始化失敗（錯誤 1114）", "the DLL's own initialization failed (error 1114)");
-            default: return L.T("錯誤 " + code + "：", "error " + code + ": ") + new Win32Exception(code).Message;
-        }
     }
 }
 }

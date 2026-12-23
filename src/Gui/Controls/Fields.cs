@@ -149,6 +149,9 @@ sealed class FlatCombo : ComboBox {
     protected override void OnHandleDestroyed(EventArgs e) { base.OnHandleDestroyed(e); FreeEditFont(); }
     protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); PlaceEdit(); }
 
+    /// <summary>The font name is drawn by us while disabled: Windows would show the edit field in its own light colours.</summary>
+    bool ShowsEdit { get { return DropDownStyle == ComboBoxStyle.DropDown && Enabled; } }
+
     void FreeEditFont() {
         if (editFont != IntPtr.Zero) Native.DeleteObject(editFont);
         editFont = IntPtr.Zero;
@@ -159,8 +162,10 @@ sealed class FlatCombo : ComboBox {
         IntPtr edit, list;
         Native.ComboParts(Handle, out edit, out list);
         if (edit == IntPtr.Zero) return;
-        int line = TextRenderer.MeasureText("Ag字", Font, Size.Empty, TextFormatFlags.NoPadding).Height;
-        Native.Place(edit, new Rectangle(ui.S(8), (Height - line) / 2, Math.Max(1, Width - ui.S(8) - ArrowWidth), line));
+        int line = ui.Measure("Ag字", Font).Height;
+        Native.Place(edit, new Rectangle(ui.S(8), (Height - line) / 2, Math.Max(1, Width - ui.S(8) - ArrowWidth), line), Enabled);
+        // Setting the text selects all of it, which stays visible without the focus.
+        if (Enabled && !ContainsFocus) SelectionLength = 0;
     }
 
     protected override void OnPaint(PaintEventArgs e) {
@@ -170,7 +175,7 @@ sealed class FlatCombo : ComboBox {
         Shapes.Fill(e.Graphics, ui, ClientRectangle, 6, theme.Input, !Enabled ? theme.Border : focus ? theme.Link : theme.FieldBorder, focus ? 2 : 1);
         int size = ui.S(16);
         Glyphs.Draw(e.Graphics, Glyph.ChevronDown, new RectangleF(Width - ui.S(9) - size, (Height - size) / 2f, size, size), Enabled ? theme.Muted : theme.Disabled, theme.Input);
-        if (DropDownStyle == ComboBoxStyle.DropDown) return;
+        if (ShowsEdit) return;
         var area = new Rectangle(ui.S(10), 0, Width - ui.S(10) - ArrowWidth, Height);
         TextRenderer.DrawText(e.Graphics, Text, Font, area, Enabled ? theme.Text : theme.Disabled,
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -191,7 +196,7 @@ sealed class FlatCombo : ComboBox {
     protected override void OnEnter(EventArgs e) { base.OnEnter(e); Invalidate(); }
     protected override void OnLeave(EventArgs e) { base.OnLeave(e); Invalidate(); }
     protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
-    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); PlaceEdit(); Invalidate(); }
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
 
     protected override void OnSelectedIndexChanged(EventArgs e) {

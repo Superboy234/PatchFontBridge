@@ -408,6 +408,10 @@ sealed partial class MainForm {
 
     // ---- Log --------------------------------------------------------------------------------
 
+    void ShowLog() {
+        installPage.SetLog(logText.Length > 0 ? logText.ToString() : L.T("選擇遊戲後會自動分析。分析只讀取檔案，不會變更任何東西。", "Choosing a game analyzes it automatically. That only reads files and changes nothing."));
+    }
+
     void WriteLog(string text) {
         if (IsDisposed) return;
         if (InvokeRequired) {
@@ -416,9 +420,10 @@ sealed partial class MainForm {
             return;
         }
         const int Limit = 40000;
-        logText.Append(Environment.NewLine).Append(DateTime.Now.ToString("HH:mm:ss")).Append("  ").Append(text.Replace("\r", "").Replace("\n", Environment.NewLine));
+        if (logText.Length > 0) logText.Append(Environment.NewLine);
+        logText.Append(DateTime.Now.ToString("HH:mm:ss")).Append("  ").Append(text.Replace("\r", "").Replace("\n", Environment.NewLine));
         if (logText.Length > Limit) logText.Remove(0, logText.Length - Limit);
-        installPage.SetLog(logText.ToString());
+        ShowLog();
     }
 }
 }

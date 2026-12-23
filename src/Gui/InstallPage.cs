@@ -56,9 +56,9 @@ sealed class InstallPage : Page {
 
         // Options
         options = Content.Add(Box.NewCard(ui, 10));
-        placement = Combo("placement", L.T("放置位置", "Location"));
+        placement = Combo("placement", L.T("放置位置", "Install into"));
         placement.SelectedIndexChanged += delegate { if (!rendering && placement.SelectedItem != null) main.ChoosePlacement(((Choice)placement.SelectedItem).Value); };
-        AddRow(options, L.T("放置位置", "Location"), placement, null);
+        AddRow(options, L.T("放置位置", "Install into"), placement, null);
         changeFont = Button("changeFont", L.T("變更…", "Change…"), ButtonKind.Quiet, delegate { main.SelectPage(1); });
         changeFont.AccessibleName = L.T("變更字型與快捷鍵", "Change font and hotkey");
         fontSummary = TextBlock.Body(ui, "").OneLine();
@@ -93,7 +93,7 @@ sealed class InstallPage : Page {
         logCard.Add(TextBlock.Heading(ui, L.T("操作記錄", "Activity")));
         log = new TextBox { Name = "log", Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, AccessibleName = L.T("操作記錄", "Activity log") };
         log.HandleCreated += delegate { Native.DarkScrollBars(log.Handle, ui.Theme.Dark && !ui.Theme.HighContrast); };
-        logCard.Add(new Field(ui, log, 116));
+        logCard.Add(new Field(ui, log, 104));
 
         // Actions, the main one last (right)
         BarText.AsPath();
@@ -134,7 +134,7 @@ sealed class InstallPage : Page {
             bool idle = !Main.Busy, hasGame = s.GamePath.Length > 0;
             RenderFiles(s, idle, hasGame);
             banner.Set(Main.Busy ? new BannerContent(Tone.Info, Main.BusyText, L.T("請先不要關閉工具，也不要啟動遊戲。", "Please keep this tool open and do not start the game.")) { Glyph = Glyph.Waiting } : Describe(s));
-            Content.Show(options, !Main.Mini && s.IsSettled && s.SelectedHost != null && s.Phase != GamePhase.LegacyInstall);
+            Content.Show(options, !Main.Mini && s.IsSettled && s.SelectedHost != null && !s.NeedsRestore);
             RenderOptions(s, idle);
             Content.Show(logCard, !Main.Mini);
             RenderActions(s, idle);
@@ -147,13 +147,14 @@ sealed class InstallPage : Page {
         if (PatchBox.Text != s.PatchText) PatchBox.Text = s.PatchText;
         GameBox.ReadOnly = !idle;
         PatchBox.ReadOnly = !idle || !hasGame;
+        GamePhase phase = s.Phase;
+        bool badGame = phase == GamePhase.NotFound || phase == GamePhase.AnalysisFailed;
         browseGame.Enabled = recent.Enabled = idle;
-        browsePatch.Enabled = otherPatches.Enabled = analyzeAgain.Enabled = idle && hasGame;
+        analyzeAgain.Enabled = idle && hasGame;
+        browsePatch.Enabled = otherPatches.Enabled = idle && hasGame && !badGame;
         ((Box)recent.Parent).Show(recent, !Main.SidebarShown && Main.RecentGames.Count > 0);
         ((Box)analyzeAgain.Parent).Show(analyzeAgain, s.IsSettled);
 
-        GamePhase phase = s.Phase;
-        bool badGame = phase == GamePhase.NotFound || phase == GamePhase.AnalysisFailed;
         gameField.Error = badGame;
         gameHint.Set(!hasGame ? L.T("也可以把 EXE 拖到視窗任何位置", "You can also drop the EXE anywhere on this window")
             : s.Analysis != null ? GameScan.Bits(s.Analysis.Game) + L.T("，找到 " + s.Hosts.Count + " 個可用的載入入口", s.Hosts.Count == 1 ? ", 1 usable entry DLL" : ", " + s.Hosts.Count + " usable entry DLLs")
@@ -167,8 +168,11 @@ sealed class InstallPage : Page {
     }
 
     static string DescribePatch(GameSession s, bool hasGame) {
-        if (!hasGame) return L.T("先選擇遊戲，工具會在它的資料夾尋找漢化補丁", "Choose the game first; its folder is searched for a patch");
+        GamePhase phase = s.Phase;
+        if (!hasGame || phase == GamePhase.NotFound || phase == GamePhase.AnalysisFailed)
+            return L.T("先選擇遊戲，工具會在它的資料夾尋找漢化補丁", "Choose the game first; its folder is searched for a patch");
         if (s.PatchProblem != null) return s.PatchProblem;
+        if (phase == GamePhase.NoHost) return L.T("找到可用的載入入口後才需要漢化補丁", "Only needed once there is a usable entry DLL");
         switch (s.PatchOrigin) {
             case PatchOrigin.Detected: return L.T("自動找到的，請確認是這個遊戲的漢化補丁", "Found automatically; please check it is the patch for this game") + (s.PatchEvidence.Length > 0 ? L.T("（" + s.PatchEvidence + "）", " (" + s.PatchEvidence + ")") : "");
             case PatchOrigin.Installed: return L.T("目前這次安裝的來源；更新時會先取回這個原件", "The source of the current installation; an update brings this original back first");
@@ -196,29 +200,32 @@ sealed class InstallPage : Page {
             case GamePhase.NeedsPatch:
                 return new BannerContent(Tone.Info, L.T("再選擇漢化補丁就可以安裝", "Choose the localization patch to continue"), L.T("請選擇補丁附的 DLL，不要選 SimpleFontHook 的 winmm.dll。", "Choose the DLL that came with the patch, not the winmm.dll of SimpleFontHook."));
             case GamePhase.PatchRejected:
-                return new BannerContent(Tone.Error, L.T("這個漢化補丁不能用", "This patch cannot be used"), s.PatchProblem);
+                return new BannerContent(Tone.Error, L.T("這個漢化補丁不能用", "This patch cannot be used"),
+                    s.OtherPatches.Count > 0 ? L.T("請改選這個遊戲的漢化補丁，或從「其他候選」挑選。", "Choose the patch made for this game, or pick one of the other candidates.") : L.T("請改選這個遊戲的漢化補丁。", "Choose the patch made for this game."));
             case GamePhase.Ready:
                 if (s.PresetProblem != null) return new BannerContent(Tone.Error, L.T("字型設定需要修正", "The font settings need a correction"), s.PresetProblem).Offer(L.T("前往字型設定", "Go to font settings"), delegate { Main.SelectPage(1); });
                 return new BannerContent(Tone.Success, L.T("可以安裝了", "Ready to install"),
-                    L.T("漢化會改由 " + host + " 載入，winmm.dll 留給 SimpleFontHook。下一步會列出所有變動讓你確認。", "The patch will load through " + host + ", leaving winmm.dll to SimpleFontHook. The next step lists every change for you to confirm."));
+                    L.T("漢化會改由 " + host + " 載入，winmm.dll 留給 SimpleFontHook。下一步會先列出所有變動。", "The patch will load through " + host + ", leaving winmm.dll to SimpleFontHook. The next step lists every change for you to confirm."));
             case GamePhase.Waiting:
                 return Main.WatchingLaunch
                     ? new BannerContent(Tone.Info, L.T("正在等遊戲載入漢化…", "Waiting for the game to load the patch…"), L.T("載入結果出現後，這裡會自動更新。", "This updates by itself as soon as there is a result.")) { Glyph = Glyph.Waiting }
                     : new BannerContent(Tone.Info, L.T("已安裝，還沒確認載入", "Installed, not confirmed yet"), L.T("啟動一次遊戲，工具會自動檢查漢化和 SimpleFontHook 有沒有載入成功。", "Start the game once. The tool then checks whether the patch and SimpleFontHook were loaded.")) { Glyph = Glyph.Waiting };
             case GamePhase.Loaded:
                 c = new BannerContent(Tone.Success, L.T("漢化和 SimpleFontHook 都已載入", "The patch and SimpleFontHook are both loaded"),
-                    s.Record != null && s.Record.LastRun != null ? L.T("上次確認：" + When(s.Record.LastRun.When) + "。", "Last confirmed " + When(s.Record.LastRun.When) + ".") : "");
+                    s.Record != null && s.Record.LastRun != null ? L.T("上次確認：" + When(s.Record.LastRun.Value) + "。", "Last confirmed " + When(s.Record.LastRun.Value) + ".") : "");
                 if (s.Install.Version.Length > 0 && s.Install.Version != AppInfo.Version) c.Points.Add(L.T("這是 " + s.Install.Version + " 版安裝的，可以用「更新整合」換成 " + AppInfo.Version + "。", "Installed by version " + s.Install.Version + ". Use Update to move to " + AppInfo.Version + "."));
                 return c;
             case GamePhase.LoadFailed: return DescribeFailure(s);
             case GamePhase.Modified:
-                c = new BannerContent(Tone.Warning, L.T("安裝的檔案被改過", "Installed files were changed"), L.T("可能是其他工具或遊戲更新覆蓋了它們。還原時會先問你要不要備份這些檔案，之後可以重新安裝。", "Another tool or a game update probably overwrote them. Restoring offers to back these files up first; after that you can install again."));
+                c = new BannerContent(Tone.Warning, L.T("安裝的檔案被改過", "Installed files were changed"), L.T("可能是其他工具或遊戲更新覆蓋了它們。還原時會先備份它們，之後可以重新安裝。", "Another tool or a game update probably overwrote them. Restoring backs these files up first; after that you can install again."));
                 foreach (string file in s.Install.Modified) c.Points.Add(ShortPath(file, s.Root));
                 return c;
             case GamePhase.HostOutdated:
-                return new BannerContent(Tone.Warning, L.T("Windows 的 " + host + " 換過版本", "Windows has a newer " + host), L.T("目前的代理是依舊版產生的，少數功能可能找不到。按「更新整合」會依這台電腦現在的版本重新產生。", "The installed proxy was made for the older version, so a few functions may be missing. Update generates it again for this computer."));
+                return new BannerContent(Tone.Warning, L.T("Windows 的 " + host + " 換過版本", "Windows has a newer " + host), L.T("目前的代理是依舊版產生的，少數功能可能找不到。按「更新整合」就會重新產生。", "The installed proxy was made for the older version, so a few functions may be missing. Update generates it again for this computer."));
             case GamePhase.LegacyInstall:
                 return new BannerContent(Tone.Warning, L.T("這是早期版本的安裝", "This installation is from an early version"), L.T("請先還原，再用這個版本重新安裝。", "Restore it first, then install again with this version."));
+            case GamePhase.Interrupted:
+                return new BannerContent(Tone.Error, L.T("上次安裝中斷了", "The last installation was interrupted"), L.T("檔案可能只裝了一部分，請先不要啟動遊戲。按「還原」回到安裝前的狀態，再重新安裝。", "Only some files may be in place, so do not start the game yet. Restore returns it to its previous state; then install again."));
             default: throw new InvalidOperationException(s.Phase.ToString());
         }
     }
@@ -227,16 +234,13 @@ sealed class InstallPage : Page {
         var c = new BannerContent(Tone.Warning, L.T("這個遊戲沒有可用的載入入口", "This game has no usable entry DLL"),
             s.Analysis.Skipped.Count > 0 ? L.T("找到了下列系統 DLL，但都不能用：", "These system DLLs were found, but none can be used:") : L.T("這個 EXE 沒有直接使用任何支援的系統 DLL。它可能是啟動器、加了殼，或到執行時才載入 DLL。", "This EXE does not directly use any supported system DLL. It may be a launcher, be packed, or load its DLLs only at run time."));
         foreach (SkippedHost skipped in s.Analysis.Skipped) c.Points.Add(skipped.Name + L.T("：", ": ") + skipped.Reason);
-        c.Points.Add(L.T("可以試試：改選遊戲本體的 EXE（通常比啟動器大，或放在 bin、Binaries 之類的資料夾）。", "Try the EXE of the game itself: it is usually larger than the launcher, or in a folder such as bin or Binaries."));
+        c.Advice = L.T("如果這是啟動器，請改選遊戲本體的 EXE。它通常比較大，或放在 bin、Binaries 之類的資料夾。", "If this is a launcher, choose the EXE of the game itself. It is usually larger, or in a folder such as bin or Binaries.");
         return c.Offer(L.T("查看說明", "Open help"), delegate { Main.SelectPage(2); });
     }
 
     BannerContent DescribeFailure(GameSession s) {
-        LastRun run = s.Record.LastRun;
         var c = new BannerContent(Tone.Error, L.T("上次啟動時沒有成功載入", "Loading failed in the last run"), s.Install.Reason);
-        if (run.PatchError > 0) c.Points.Add(L.T("漢化補丁：", "Localization patch: ") + Problems.LoadError(run.PatchError.Value));
-        if (run.FontError > 0) c.Points.Add("SimpleFontHook" + L.T("：", ": ") + Problems.LoadError(run.FontError.Value));
-        c.Points.Add(L.T("可以試試：在進階選項換一個載入入口或啟動時機，再按「更新整合」。", "Try another entry DLL or load time under Advanced options, then choose Update."));
+        c.Advice = L.T("可以在進階選項換一個載入入口或啟動時機，再按「更新整合」。", "Under Advanced options, try another entry DLL or load time, then choose Update.");
         return c.Offer(L.T("開啟代理記錄", "Open the proxy log"), Main.OpenProxyLog);
     }
 
@@ -290,16 +294,16 @@ sealed class InstallPage : Page {
         bool updates = phase == GamePhase.HostOutdated || phase == GamePhase.LoadFailed;
         if (runs) Primary(L.T("啟動遊戲", "Start game"), Main.LaunchGame, true);
         else if (updates) Primary(L.T("更新整合…", "Update…"), Main.Install, s.CanInstall);
-        else if (phase == GamePhase.Modified || phase == GamePhase.LegacyInstall) Primary(L.T("還原…", "Restore…"), Main.Restore, true);
+        else if (s.NeedsRestore) Primary(L.T("還原…", "Restore…"), Main.Restore, true);
         else if (phase == GamePhase.Ready) Primary(L.T("檢查並安裝…", "Review and install…"), Main.Install, s.CanInstall);
         else if (phase == GamePhase.NeedsPatch || phase == GamePhase.PatchRejected) Primary(L.T("選擇漢化補丁…", "Choose the patch…"), Main.BrowsePatch, true);
         else if (phase == GamePhase.Analyzing) Primary(L.T("分析中…", "Analyzing…"), delegate { }, false);
         else Primary(L.T("選擇遊戲…", "Choose the game…"), Main.BrowseGame, true);
         if (!idle) primary.Enabled = false;
 
-        Bar.Show(launch, installed && !runs && phase != GamePhase.LegacyInstall);
+        Bar.Show(launch, installed && !runs && phase != GamePhase.LegacyInstall && phase != GamePhase.Interrupted);
         Bar.Show(update, runs);
-        Bar.Show(restore, installed && phase != GamePhase.Modified && phase != GamePhase.LegacyInstall);
+        Bar.Show(restore, installed && !s.NeedsRestore);
         launch.Enabled = restore.Enabled = idle;
         update.Enabled = idle && s.CanInstall;
         BarText.Set(s.GamePath.Length == 0 ? "" : s.Root, Tone.Neutral);

@@ -10,13 +10,13 @@ static class ChoiceArt {
 
     static int Indent(UiContext ui) { return ui.S(18 + 10); }
 
-    static Size Measure(string text, Font font, int width) {
-        return text.Length == 0 ? Size.Empty : TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width), int.MaxValue), Wrap);
+    static Size Measure(UiContext ui, string text, Font font, int width) {
+        return text.Length == 0 ? Size.Empty : ui.Measure(text, font, Math.Max(1, width), Wrap);
     }
 
     public static Size Preferred(UiContext ui, string text, string detail, Size proposed) {
         int width = proposed.Width > 0 ? proposed.Width : int.MaxValue, inner = width == int.MaxValue ? width : width - Indent(ui) - ui.S(4);
-        Size label = Measure(text, ui.Body, inner), more = Measure(detail, ui.Small, inner);
+        Size label = Measure(ui, text, ui.Body, inner), more = Measure(ui, detail, ui.Small, inner);
         int natural = Math.Max(label.Width, more.Width) + Indent(ui) + ui.S(5);
         return new Size(Math.Min(natural, width), Math.Max(ui.S(20), label.Height) + (more.Height == 0 ? 0 : more.Height + ui.S(1)) + ui.S(6));
     }
@@ -25,8 +25,8 @@ static class ChoiceArt {
         Theme theme = ui.Theme;
         g.Clear(control.BackColor);
         int size = ui.S(18), top = ui.S(3), inner = control.Width - Indent(ui) - ui.S(4);
-        Size label = Measure(control.Text, ui.Body, inner);
-        int first = TextRenderer.MeasureText("Ag字", ui.Body, Size.Empty, TextFormatFlags.NoPadding).Height;
+        Size label = Measure(ui, control.Text, ui.Body, inner);
+        int first = ui.Measure("Ag字", ui.Body).Height;
         var mark = new Rectangle(ui.S(2), top + (first - size) / 2, size, size);
         Color frame = !control.Enabled ? theme.Disabled : on ? theme.Accent : theme.FieldBorder;
         Shapes.Fill(g, ui, mark, round ? 9 : 4, on && !round && control.Enabled ? theme.Accent : theme.Input, frame, round && on ? 2 : 1);

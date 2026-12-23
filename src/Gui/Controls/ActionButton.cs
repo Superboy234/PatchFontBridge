@@ -47,7 +47,7 @@ sealed class ActionButton : Button {
     int GlyphSpace { get { return glyph == Glyph.None ? 0 : ui.S(16 + 6); } }
 
     public override Size GetPreferredSize(Size proposed) {
-        int text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + ui.S(2);
+        int text = ui.Measure(Text, Font).Width + ui.S(2);
         int width = text + GlyphSpace + SidePadding * (Flush ? 1 : 2);
         if (kind != ButtonKind.Quiet && kind != ButtonKind.Tab) width = Math.Max(width, ui.S(88));
         return new Size(width, ui.S(kind == ButtonKind.Quiet ? 28 : kind == ButtonKind.Tab ? 44 : 36));
@@ -84,7 +84,7 @@ sealed class ActionButton : Button {
         var content = Rectangle.Inflate(bounds, -Math.Min(SidePadding, Width / 4), 0);
         if (Flush) content = new Rectangle(ui.S(1), 0, Width - ui.S(1), Height);
         if (glyph != Glyph.None) {
-            int size = ui.S(16), measured = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+            int size = ui.S(16), measured = ui.Measure(Text, Font).Width;
             int x = Flush ? content.Left : Math.Max(content.Left, content.Left + (content.Width - measured - GlyphSpace) / 2);
             Glyphs.Draw(g, glyph, new RectangleF(x, (Height - size) / 2f, size, size), text, BackColor);
             content = Rectangle.FromLTRB(x + GlyphSpace, 0, bounds.Right - ui.S(4), Height);

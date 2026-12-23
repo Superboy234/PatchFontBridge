@@ -81,10 +81,13 @@ sealed class UiContext : IDisposable {
     public readonly ToolTip Tips = new ToolTip();
     /// <summary>Nothing is laid out while controls are being created or filled; one layout follows afterwards.</summary>
     public bool Frozen;
+    readonly Bitmap surface = new Bitmap(1, 1);
+    readonly Graphics measuring;
 
     public UiContext(Theme theme, int dpi) {
         Theme = theme;
         Dpi = dpi;
+        measuring = Graphics.FromImage(surface);
         string family = L.English ? "Segoe UI" : "Microsoft JhengHei UI";
         Title = Make(family, 21, FontStyle.Bold);
         Heading = Make(family, 16, FontStyle.Bold);
@@ -100,10 +103,22 @@ sealed class UiContext : IDisposable {
         return new Font(family, S(pixels) - 0.01f, style, GraphicsUnit.Pixel);
     }
 
+    /// <summary>
+    /// Text size as it will be painted. TextRenderer only honours NoPadding with a device context;
+    /// without one it adds about half a character and wraps too early.
+    /// </summary>
+    public Size Measure(string text, Font font, int width, TextFormatFlags flags) {
+        return TextRenderer.MeasureText(measuring, text, font, new Size(width, int.MaxValue), flags | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+    }
+
+    public Size Measure(string text, Font font) { return Measure(text, font, int.MaxValue, TextFormatFlags.SingleLine); }
+
     public int S(int pixels) { return (int)Math.Round(pixels * Dpi / 96.0); }
 
     public void Dispose() {
         Tips.Dispose();
+        measuring.Dispose();
+        surface.Dispose();
         foreach (Font font in new[] { Title, Heading, Body, BodyBold, Small, Mono }) font.Dispose();
     }
 }
