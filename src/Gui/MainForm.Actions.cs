@@ -73,12 +73,12 @@ sealed partial class MainForm {
     void Remember(string path) {
         missingGames.Remove(path);
         if (preferences.Games.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
-        preferences.Games.Insert(0, path);
+        preferences.Remember(path);
         preferences.Save();
     }
 
     void Forget(string path) {
-        preferences.Games.RemoveAll(g => string.Equals(g, path, StringComparison.OrdinalIgnoreCase));
+        preferences.Forget(path);
         preferences.Save();
         RenderPages();
     }

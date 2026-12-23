@@ -218,8 +218,10 @@ sealed class Preferences {
     public string Language = "";
     /// <summary>Position in screen pixels, size in 96 DPI pixels; empty when never saved.</summary>
     public Rectangle Window;
-    /// <summary>Most recent first; use <see cref="Remember"/> to add.</summary>
+    /// <summary>Most recent first. Change it with <see cref="Remember"/> and <see cref="Forget"/>; <see cref="Save"/> merges only those.</summary>
     public List<string> Games = new List<string>();
+    /// <summary>Changes since the last save.</summary>
+    readonly List<string> remembered = new List<string>(), forgotten = new List<string>();
 
     static IEnumerable<string> Locations() {
         yield return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".WinmmProxyMaker", "preferences.xml");
@@ -228,29 +230,59 @@ sealed class Preferences {
         yield return Path.Combine(local, "PatchFontBridge", "preferences.xml");
     }
 
+    /// <summary>The most recently written one first: the other is left from when the folder was, or was not, writable.</summary>
+    static IEnumerable<XElement> Saved() {
+        return Locations().Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).Select(ReadRoot).Where(x => x != null);
+    }
+
+    static XElement ReadRoot(string file) {
+        try { return XDocument.Load(new MemoryStream(File.ReadAllBytes(file))).Root; }
+        catch (XmlException) { return null; } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+    }
+
+    static List<string> GamesIn(XElement x) { return Trimmed(x.Elements("Game").Select(e => e.Value)); }
+
     public static Preferences Load() {
-        // The most recently written one: the other is left from when the folder was, or was not, writable.
-        foreach (string file in Locations().Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc)) {
+        foreach (XElement x in Saved()) {
             try {
-                var x = XDocument.Load(new MemoryStream(File.ReadAllBytes(file))).Root;
-                var p = new Preferences {
+                return new Preferences {
                     Dark = (bool?)x.Attribute("Dark") ?? true, Mini = (bool?)x.Attribute("Mini") ?? false, Maximized = (bool?)x.Attribute("Maximized") ?? false,
                     Language = (string)x.Attribute("Language") ?? "",
-                    Window = new Rectangle((int?)x.Attribute("WindowX") ?? 0, (int?)x.Attribute("WindowY") ?? 0, (int?)x.Attribute("WindowWidth") ?? 0, (int?)x.Attribute("WindowHeight") ?? 0)
+                    Window = new Rectangle((int?)x.Attribute("WindowX") ?? 0, (int?)x.Attribute("WindowY") ?? 0, (int?)x.Attribute("WindowWidth") ?? 0, (int?)x.Attribute("WindowHeight") ?? 0),
+                    Games = GamesIn(x)
                 };
-                p.Games = Trimmed(x.Elements("Game").Select(e => e.Value));
-                return p;
-            } catch (XmlException) { } catch (FormatException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            } catch (FormatException) { }
         }
         return new Preferences();
     }
 
     static List<string> Trimmed(IEnumerable<string> games) { return games.Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxGames).ToList(); }
 
-    public void Remember(string game) { Games = Trimmed(new[] { Path.GetFullPath(game) }.Concat(Games)); }
+    static void Drop(List<string> games, string game) { games.RemoveAll(g => g.Equals(game, StringComparison.OrdinalIgnoreCase)); }
+
+    public void Remember(string game) {
+        game = Path.GetFullPath(game);
+        Drop(forgotten, game);
+        Drop(remembered, game);
+        remembered.Insert(0, game);
+        Games = Changed(Games);
+    }
+
+    public void Forget(string game) {
+        Drop(remembered, game);
+        forgotten.Add(game);
+        Games = Changed(Games);
+    }
+
+    List<string> Changed(IEnumerable<string> games) {
+        return Trimmed(remembered.Concat(games.Where(g => !forgotten.Contains(g, StringComparer.OrdinalIgnoreCase))));
+    }
 
     /// <summary>False when neither location is writable.</summary>
     public bool Save() {
+        // Another window or the command line may have saved since this copy was read, so only the changes made here go on top.
+        XElement saved = Saved().FirstOrDefault();
+        if (saved != null) Games = Changed(GamesIn(saved));
         var document = new XDocument(new XElement("Preferences", new XAttribute("Dark", Dark), new XAttribute("Mini", Mini), new XAttribute("Maximized", Maximized),
             new XAttribute("Language", Language), new XAttribute("WindowX", Window.X), new XAttribute("WindowY", Window.Y),
             new XAttribute("WindowWidth", Window.Width), new XAttribute("WindowHeight", Window.Height), Trimmed(Games).Select(g => new XElement("Game", g))));
@@ -258,6 +290,8 @@ sealed class Preferences {
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 document.Save(file);
+                remembered.Clear();
+                forgotten.Clear();
                 return true;
             } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
