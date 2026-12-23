@@ -20,7 +20,7 @@ sealed class GameScan {
     public string Game = "";
     public bool Found;
     public Analysis Analysis;
-    public string AnalysisError;
+    public string AnalysisError, SettingsProblem;
     public List<PatchCandidate> Patches = new List<PatchCandidate>();
     public InstallState Install = new InstallState();
     public InstallRecord Record;
@@ -36,7 +36,11 @@ sealed class GameScan {
         scan.Install = Inspect(game);
         scan.Fingerprint = InstallRecord.Fingerprint(game, scan.Record);
         scan.Hotkey = InstallRecord.RegisteredHotkey(game);
-        scan.GamePreset = ReadPreset(game, scan.Record);
+        try { scan.GamePreset = ReadPreset(game, scan.Install.Installed); }
+        catch (IOException e) { scan.SettingsProblem = e.Message; }
+        catch (UnauthorizedAccessException e) { scan.SettingsProblem = e.Message; }
+        // Makes the next look at the status read the file again.
+        if (scan.SettingsProblem != null) scan.Fingerprint = "";
         if (scan.Analysis != null)
             try {
                 scan.Patches = Core.FindPatches(scan.Analysis)
@@ -55,17 +59,19 @@ sealed class GameScan {
         }
     }
 
-    static FontPreset ReadPreset(string game, InstallRecord record) {
-        string ini = Path.Combine(Path.GetDirectoryName(game), "FontHook.ini");
-        try {
-            if (!File.Exists(ini)) return null;
-            FontPreset preset = FontPreset.FromIni(ini);
-            // FontHook.ini has no such switch; only the installation record knows it.
-            if (record != null && record.Preset != null) preset.OverrideFont = record.Preset.OverrideFont;
-            return preset;
+    /// <summary>The settings in the game's FontHook.ini, or null when there is no such file.</summary>
+    public static FontPreset ReadPreset(string game, bool installed) {
+        string file = Path.Combine(Path.GetDirectoryName(game), "FontHook.ini");
+        if (!File.Exists(file)) return null;
+        var ini = new IniText(FileOps.Read(file));
+        FontPreset preset = FontPreset.Parse(ini);
+        // A file from before the installation usually names no hotkey; then the installation adds the one of this tool.
+        if (!installed && ini.Get("PickerHotkeyVK") == null) {
+            var own = new FontPreset();
+            preset.Vk = own.Vk;
+            preset.Modifiers = own.Modifiers;
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        return preset;
     }
 
     /// <summary>Why this file cannot be the patch for the game, or null.</summary>
@@ -319,6 +325,9 @@ sealed class GameSession {
         SetPreset(draft, PresetOrigin.User);
     }
 
+    /// <summary>The settings on screen were read from the installed game and not edited, so an update leaves its file alone.</summary>
+    public bool KeepsSettings { get { return Install.Installed && PresetOrigin == PresetOrigin.Game; } }
+
     /// <summary>The settings on screen are now the ones the game has.</summary>
     public void PresetWritten() {
         presetEditedHere = false;
@@ -384,7 +393,7 @@ sealed class GameSession {
         if (!CanInstall) throw new InvalidOperationException(L.T("還不能安裝。", "Not ready to install."));
         return new InstallRequest {
             Game = GamePath, Patch = PatchPath, PatchOrigin = PatchOrigin, Host = Host, HostEvidence = SelectedHost.Evidence, Placement = Placement, OriginalMode = OriginalMode,
-            Startup = Startup, Preset = Copy(Preset), Record = Record, Lost = Install.Lost.ToList()
+            Startup = Startup, Preset = Copy(Preset), KeepSettings = KeepsSettings, Record = Record, Lost = Install.Lost.ToList()
         };
     }
 }

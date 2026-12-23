@@ -4,13 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Xml;
-using System.Xml.Linq;
 
 namespace WinmmProxyMaker {
 /// <summary>One file listed in install.xml.</summary>
 sealed class RecordedFile {
-    public string Target = "", Relative = "", Role = "", VisibleBackup = "";
+    public string Target = "", Relative = "", Role = "", VisibleBackup = "", OriginalHash = "", InstalledHash = "", BackupFile = "";
     /// <summary>There was a file here before the installation.</summary>
     public bool Existed;
     /// <summary>The original patch, taken out of the way by the installation.</summary>
@@ -20,11 +18,11 @@ sealed class RecordedFile {
 /// <summary>The parts of an installation the interface explains to the user. Read-only; Integration owns the file.</summary>
 sealed class InstallRecord {
     public const string TranslationFolder = "漢化補丁";
-    public string Marker = "", Root = "", Host = "", Folder = "", Payload = "", SourcePatch = "", Proxy = "", ProxyLog = "";
+    public string Root = "", Host = "", Folder = "", Payload = "", SourcePatch = "", Proxy = "", ProxyLog = "";
+    /// <summary>From a version whose proxy does not report whether loading worked.</summary>
     public bool Legacy;
     /// <summary>The installation was interrupted and has to be restored.</summary>
     public bool Pending;
-    public FontPreset Preset;
     public StartupMode? Startup;
     public DateTime InstalledAt;
     /// <summary>When the proxy last wrote its log since the installation, or null.</summary>
@@ -32,6 +30,8 @@ sealed class InstallRecord {
     public readonly List<RecordedFile> Files = new List<RecordedFile>();
     /// <summary>Logs the installation created, relative to the game folder; restoring deletes them.</summary>
     public readonly List<string> Logs = new List<string>();
+    /// <summary>Installed files that are gone, relative to the game folder. Antivirus software removes them like that.</summary>
+    public readonly List<string> Missing = new List<string>();
 
     /// <summary>The placement option that produces the same folder again.</summary>
     public string Placement {
@@ -47,51 +47,40 @@ sealed class InstallRecord {
         return Files.Any(f => !f.Retired && string.Equals(f.Target, path, StringComparison.OrdinalIgnoreCase) || string.Equals(f.VisibleBackup, path, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Null when the game has no readable installation record.</summary>
+    /// <summary>Null when the game has no installation record or it cannot be read; Integration.Inspect gives the reason.</summary>
     public static InstallRecord Read(string game) {
-        try {
-            string marker = Integration.Marker(game);
-            return File.Exists(marker) ? Parse(marker, Path.GetDirectoryName(Path.GetFullPath(game))) : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-        catch (XmlException) { return null; }
-        catch (FormatException) { return null; }
-        catch (ArgumentException) { return null; }
+        string marker = Integration.Marker(game);
+        if (!File.Exists(marker)) return null;
+        try { return From(Installation.Load(marker)); }
+        catch (Exception) { return null; }
     }
 
-    static InstallRecord Parse(string marker, string root) {
-        XElement x = XDocument.Load(marker).Root;
-        string proxy = (string)x.Attribute("PrimaryProxy") ?? "";
+    static InstallRecord From(Installation r) {
+        string proxy = r.Text("PrimaryProxy");
         var record = new InstallRecord {
-            Marker = marker, Root = root, Legacy = (string)x.Attribute("Format") != "2", Pending = (string)x.Attribute("State") == "pending",
-            Host = Path.GetFileName(proxy), Folder = (string)x.Attribute("Folder") ?? Path.GetDirectoryName(proxy.Length == 0 ? "x" : proxy) ?? "",
-            Payload = (string)x.Attribute("Payload") ?? "", SourcePatch = (string)x.Attribute("SourcePatch") ?? "",
-            Proxy = proxy, ProxyLog = proxy.Length == 0 ? "" : Path.Combine(root, proxy) + ".proxy.log"
+            Root = r.Root, Pending = r.Pending, Host = Path.GetFileName(proxy),
+            Folder = r.Xml.Attribute("Folder") != null ? r.Text("Folder") : proxy.Length == 0 ? "" : Path.GetDirectoryName(proxy),
+            Payload = r.Text("Payload"), SourcePatch = r.SourcePatch, Proxy = proxy, ProxyLog = proxy.Length == 0 ? "" : Path.Combine(r.Root, proxy) + ".proxy.log",
+            Legacy = proxy.Length == 0 || r.Text("Payload").Length == 0 || r.InstalledAt == null, InstalledAt = r.InstalledAt ?? DateTime.MinValue
         };
         StartupMode startup;
-        if (Enum.TryParse((string)x.Attribute("Startup") ?? "", true, out startup)) record.Startup = startup;
-        if (x.Element("FontPreset") != null) try { record.Preset = FontPreset.Read(x.Element("FontPreset")); } catch (Exception) { record.Preset = null; }
-        string installed = (string)x.Attribute("InstalledAt");
-        if (installed != null) record.InstalledAt = DateTime.Parse(installed, null, System.Globalization.DateTimeStyles.RoundtripKind);
-        foreach (XElement f in x.Elements("File")) record.Files.Add(ParseFile(f, record));
-        if (x.Element("Logs") != null) foreach (XElement log in x.Element("Logs").Elements("Log")) record.Logs.Add(Relative((string)log.Attribute("Path") ?? "", root));
+        if (Enum.TryParse(r.Text("Startup"), true, out startup)) record.Startup = startup;
+        foreach (InstalledFile f in r.Files) {
+            var file = new RecordedFile {
+                Target = f.Target, Relative = Relative(f.Target, r.Root), Existed = f.Existed, Retired = f.Retired, VisibleBackup = f.Visible ?? "",
+                OriginalHash = f.OriginalHash ?? "", InstalledHash = f.InstalledHash ?? "", BackupFile = f.BackupFile
+            };
+            file.Role = RoleOf(file, record);
+            record.Files.Add(file);
+            // Without FontHook.ini the game still starts, with default settings.
+            if (!f.Retired && !File.Exists(f.Target) && !file.Relative.Equals("FontHook.ini", StringComparison.OrdinalIgnoreCase)) record.Missing.Add(file.Relative);
+        }
+        record.Logs.AddRange(r.Logs.Select(log => Relative(log, r.Root)));
         record.LastRun = ReadLastRun(record);
         return record;
     }
 
-    static RecordedFile ParseFile(XElement f, InstallRecord record) {
-        string target = (string)f.Attribute("Target") ?? Path.Combine(record.Root, (string)f.Attribute("Name") ?? "");
-        var file = new RecordedFile {
-            Target = target, Existed = (bool?)f.Attribute("Existed") ?? false, Retired = (bool?)f.Attribute("Retired") ?? false,
-            VisibleBackup = (string)f.Attribute("VisibleBackup") ?? "",
-            Relative = Relative(target, record.Root)
-        };
-        file.Role = RoleOf(file, record);
-        return file;
-    }
-
-    static string Relative(string path, string root) {
+    public static string Relative(string path, string root) {
         string prefix = root.TrimEnd('\\') + "\\";
         return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path.Substring(prefix.Length) : path;
     }
@@ -142,12 +131,13 @@ sealed class InstallRecord {
         }
     }
 
-    /// <summary>Changes whenever a file that decides the status changes, so unchanged files are not hashed again.</summary>
+    /// <summary>Changes whenever a file that decides the status or the settings on screen changes, so unchanged files are not read again.</summary>
     public static string Fingerprint(string game, InstallRecord record) {
         var text = new StringBuilder();
         string root = Path.GetDirectoryName(game);
         Stamp(text, Integration.Marker(game));
         Stamp(text, Path.Combine(root, "FontHook.trace.log"));
+        Stamp(text, Path.Combine(root, "FontHook.ini"));
         if (record != null) {
             Stamp(text, record.ProxyLog);
             foreach (RecordedFile file in record.Files) Stamp(text, file.Target);
