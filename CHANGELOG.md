@@ -12,6 +12,7 @@
 - 支援的系統 DLL 由 13 種增加到 42 種，並支援延遲匯入。無法使用的入口會說明原因；遊戲資料夾已有其他 mod 的同名 DLL 時會提醒，不會自動選用。
 - 新的預設啟動時機「進入點前」：漢化在主執行緒上、遊戲程式碼執行之前載入，不再和遊戲搶時間，也不在 loader lock 內等待其他執行緒。原本的背景執行緒與 `DllMain` 模式仍可選擇。
 - 選擇子資料夾時只有漢化補丁的副本和字型放在裡面，不再需要第二個橋接 DLL。
+- 子資料夾裡的漢化補丁如果需要遊戲資料夾中的 DLL，不論從哪裡啟動遊戲都找得到；網路路徑超過 260 個字元也能載入。
 - 代理不依賴 CRT，不在遊戲的堆疊上放大型緩衝區；紀錄檔有大小上限，並包含時間與程式名稱。
 
 **安裝與還原**
@@ -23,6 +24,7 @@
 - 遊戲資料夾移動後仍可還原；紀錄中的路徑若離開遊戲資料夾會被拒絕。
 - 更新時沿用原本的入口、位置與啟動時機，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
 - 載入失敗時說明可能原因，例如缺少相依 DLL、被防毒軟體隔離或被 Windows 安全性原則封鎖。
+- 遊戲放在 Program Files 之類一般程式不能寫入的資料夾時，以系統管理員身分安裝後也能確認載入結果。
 
 **介面**
 
@@ -58,6 +60,7 @@
 - 42 supported system DLLs instead of 13, and delay-loaded imports are recognized. Entry DLLs that cannot be used are listed with the reason. If another mod already uses the name, you are told and it is never chosen automatically.
 - New default load time, "before the entry point": the patch loads on the main thread before any game code runs. It no longer races with the game, and nothing waits for another thread inside the loader lock. The background thread and `DllMain` modes remain available.
 - With a subfolder, only the copy of the patch and its fonts go there; a second bridge DLL is no longer needed.
+- A patch in a subfolder finds the DLLs it needs in the game folder wherever the game is started from, and network paths of 260 characters or more work.
 - The proxy does not depend on the CRT and keeps no large buffers on the game's stack. Its log has a size limit and records the time and the program.
 
 **Installing and restoring**
@@ -69,6 +72,7 @@
 - A game folder can be moved and still be restored. Recorded paths that leave the game folder are refused.
 - Updating keeps the entry DLL, location, load time and font settings changed in the game. If it fails, the previous installation comes back.
 - A failed load is explained, for example by a missing dependency, a quarantined file or a Windows security policy.
+- For a game in a folder that ordinary programs cannot write to, such as Program Files, the load result can be confirmed after an installation as administrator.
 
 **Interface**
 
