@@ -6,6 +6,7 @@ HFONT CreateProbeFont(const LOGFONTW* font) {
     // Probe the requested face through the original extended entry instead.
     ENUMLOGFONTEXDVW request = {};
     request.elfEnumLogfontEx.elfLogFont = *font;
+    request.elfDesignVector.dvReserved = STAMP_DESIGNVECTOR;
     return orgCreateFontIndirectExW(&request);
 }
 }
@@ -104,6 +105,9 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
 
     LOGFONTW replacementLogfont = {};
     LogFontAToW(lf, replacementLogfont);
+    // Like CreateFontA: the ANSI name cannot hold every font name.
+    if (Config::EnableFontHook && Config::EnableFaceNameReplace)
+        wcscpy_s(replacementLogfont.lfFaceName, Config::ForcedFontNameW);
     if (BgiCompat::NormalizeReplacementFontMetrics(
         sourceLogfont, replacementLogfont, _ReturnAddress())) {
         lf.lfHeight = replacementLogfont.lfHeight;

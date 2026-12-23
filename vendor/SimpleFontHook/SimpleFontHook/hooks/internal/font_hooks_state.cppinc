@@ -522,7 +522,7 @@ static void TraceApiHit(TraceKind kind, const char* format = NULL, ...) {
     if (format) {
         va_list args;
         va_start(args, format);
-        vsprintf_s(detail, format, args);
+        _vsnprintf_s(detail, _TRUNCATE, format, args);
         va_end(args);
     }
 

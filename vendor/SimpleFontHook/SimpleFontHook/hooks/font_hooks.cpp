@@ -1,7 +1,7 @@
 #include "../framework.h"
 #include "font_hooks.h"
 #ifdef _WIN64
-#include "../winmm_proxy.h"
+#include "../winmm_exports_x64.h"
 #endif
 #include "../font/font_patcher.h"
 #include "../ui/font_picker.h"

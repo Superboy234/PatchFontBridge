@@ -218,7 +218,20 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         PaintWindow(hWnd);
         return 0;
 
+    case WM_SYSCOMMAND:
+        // Closing from the taskbar or with Alt+F4 only hides the picker, like
+        // its own close button. Shutdown posts WM_CLOSE directly.
+        if ((wParam & 0xFFF0) == SC_CLOSE) {
+            HidePickerWindowAnimated(hWnd);
+            return 0;
+        }
+        break;
+
     case WM_TIMER:
+        if (wParam == PICKER_HOTKEY_TIMER_ID) {
+            MaintainToggleHotkey();
+            return 0;
+        }
         if (wParam == PICKER_WINDOW_ANIMATION_TIMER_ID &&
             AdvancePickerWindowAnimation(hWnd))
             return 0;
@@ -622,7 +635,8 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
 
     case WM_HOTKEY:
-        if ((int)wParam == HOTKEY_TOGGLE_PICKER_INSERT ||
+        if ((int)wParam == HOTKEY_TOGGLE_PICKER_CONFIGURED ||
+            (int)wParam == HOTKEY_TOGGLE_PICKER_INSERT ||
             (int)wParam == HOTKEY_TOGGLE_PICKER_PAUSE ||
             (int)wParam == HOTKEY_TOGGLE_PICKER_SCROLL_LOCK) {
             if (g_visible)
@@ -672,6 +686,8 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_ERASEBKGND: return 1;
     case WM_DESTROY:
         CancelPickerWindowAnimation(hWnd);
+        KillTimer(hWnd, PICKER_HOTKEY_TIMER_ID);
+        UnregisterHotKey(hWnd, HOTKEY_TOGGLE_PICKER_CONFIGURED);
         UnregisterHotKey(hWnd, HOTKEY_TOGGLE_PICKER_INSERT);
         UnregisterHotKey(hWnd, HOTKEY_TOGGLE_PICKER_PAUSE);
         UnregisterHotKey(hWnd, HOTKEY_TOGGLE_PICKER_SCROLL_LOCK);

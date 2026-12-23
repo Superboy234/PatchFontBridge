@@ -10,8 +10,13 @@ static bool g_visible = false;
 static const int HOTKEY_TOGGLE_PICKER_INSERT = 1;
 static const int HOTKEY_TOGGLE_PICKER_PAUSE = 2;
 static const int HOTKEY_TOGGLE_PICKER_SCROLL_LOCK = 3;
+static const int HOTKEY_TOGGLE_PICKER_CONFIGURED = 4;
+static const UINT_PTR PICKER_HOTKEY_TIMER_ID = 0x5347;
 static bool g_toggleHotkeyRegistered = false;
-static wchar_t g_toggleHotkeyDisplayName[32] = L"未注册";
+static bool g_configuredHotkeyActive = false;
+static bool g_toggleHotkeySuspended = false;
+static void MaintainToggleHotkey();
+static wchar_t g_toggleHotkeyDisplayName[64] = L"未注册";
 
 enum PickerPage {
     PICKER_PAGE_FONTS = 0,

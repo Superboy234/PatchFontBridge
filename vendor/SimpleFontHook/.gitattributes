@@ -1,0 +1,2 @@
+# Patches must keep the mixed line endings of the upstream files.
+*.patch -text

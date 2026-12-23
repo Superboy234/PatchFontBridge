@@ -43,10 +43,18 @@ static BOOL CALLBACK FindPickerGameWindow(HWND window, LPARAM result) {
     if (wcscmp(name, L"FontPickerOverlay") == 0 || wcscmp(name, L"#32770") == 0 ||
         wcscmp(name, L"ConsoleWindowClass") == 0) return TRUE;
     RECT client = {};
-    if (!GetClientRect(window, &client) || client.right - client.left < 240 ||
-        client.bottom - client.top < 120) return TRUE;
+    // A minimized window has an empty client area but is still the game.
+    if (!IsIconic(window) &&
+        (!GetClientRect(window, &client) || client.right - client.left < 240 ||
+            client.bottom - client.top < 120)) return TRUE;
     *reinterpret_cast<HWND*>(result) = window;
     return FALSE;
+}
+
+HWND FontHooks::FindGameWindow() {
+    HWND window = nullptr;
+    EnumWindows(FindPickerGameWindow, reinterpret_cast<LPARAM>(&window));
+    return window;
 }
 
 static unsigned __stdcall FontPickerThread(void* param) {
@@ -54,9 +62,11 @@ static unsigned __stdcall FontPickerThread(void* param) {
     InterlockedExchange(&g_pickerThread.threadId, (LONG)GetCurrentThreadId());
     if (Config::PickerRequireGameWindow) {
         Utils::Trace("[PickerRouting] waiting for game window pid=%lu", GetCurrentProcessId());
-        while (!Utils::IsShuttingDown()) {
-            HWND gameWindow = nullptr;
-            EnumWindows(FindPickerGameWindow, reinterpret_cast<LPARAM>(&gameWindow));
+        // A launcher or helper process may never show a game window: after one
+        // minute scan once a second, but keep noticing a shutdown request.
+        for (unsigned int tick = 0; !Utils::IsShuttingDown(); ++tick) {
+            HWND gameWindow = tick < 300 || tick % 5 == 0
+                ? FontHooks::FindGameWindow() : nullptr;
             if (gameWindow) {
                 Utils::Trace("[PickerRouting] game window found pid=%lu hwnd=%p", GetCurrentProcessId(), gameWindow);
                 break;

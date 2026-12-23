@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PatchFontBridge <patchfontbridge@example.invalid>
+Date: Wed, 23 Dec 2026 20:23:15 +0800
+Subject: [PATCH 7/8] Hook once per process, pin the module and use the wide
+ name for CreateFontIndirectA
+
+
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc b/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
+index 966a005..17005a6 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
+@@ -6,6 +6,7 @@ HFONT CreateProbeFont(const LOGFONTW* font) {
+     // Probe the requested face through the original extended entry instead.
+     ENUMLOGFONTEXDVW request = {};
+     request.elfEnumLogfontEx.elfLogFont = *font;
++    request.elfDesignVector.dvReserved = STAMP_DESIGNVECTOR;
+     return orgCreateFontIndirectExW(&request);
+ }
+ }
+@@ -104,6 +105,9 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
+ 
+     LOGFONTW replacementLogfont = {};
+     LogFontAToW(lf, replacementLogfont);
++    // Like CreateFontA: the ANSI name cannot hold every font name.
++    if (Config::EnableFontHook && Config::EnableFaceNameReplace)
++        wcscpy_s(replacementLogfont.lfFaceName, Config::ForcedFontNameW);
+     if (BgiCompat::NormalizeReplacementFontMetrics(
+         sourceLogfont, replacementLogfont, _ReturnAddress())) {
+         lf.lfHeight = replacementLogfont.lfHeight;
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_install.cppinc b/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
+index 83e00ca..7b81acf 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
+@@ -186,7 +186,27 @@ static void AttachHooksByCategory() {
+     AttachDirectWriteHooks();
+ }
+ 
++// A translation patch may bring its own copy of this DLL from another folder.
++// Two sets of hooks would replace each other's fonts and show two pickers, so
++// later copies only forward winmm calls.
++static bool ClaimProcess() {
++    wchar_t name[64];
++    swprintf_s(name, L"Local\\SimpleFontHook.Process.%lu", GetCurrentProcessId());
++    HANDLE mutex = CreateMutexW(nullptr, FALSE, name);
++    if (!mutex || GetLastError() != ERROR_ALREADY_EXISTS) return true; // Held until the process ends.
++    CloseHandle(mutex);
++    return false;
++}
++
+ void Install(HMODULE hModule) {
++    if (!ClaimProcess()) {
++        Utils::Log("[TRACE] SimpleFontHook is already active in this process; this copy only forwards winmm calls");
++        return;
++    }
++    // The hooks stay in place until the process ends, so the code must as well.
++    HMODULE pinned = nullptr;
++    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
++        reinterpret_cast<LPCWSTR>(hModule), &pinned);
+     g_hModule = hModule;
+     Utils::LoadConfig(hModule);
+     Utils::Trace("[PickerPreference] vk=%u modifiers=%u require_game_window=%d", Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, Config::PickerRequireGameWindow ? 1 : 0);

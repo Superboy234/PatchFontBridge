@@ -208,9 +208,21 @@ DebugPickerThreadLogLimit=32
 逐项验证时保存 `FontHook.ini`、`FontHook.trace.log` 和进程内版本号；完整的样本固定与
 证据字段见 [功能证据与复刻流程](reproduction.md)。
 
-## WinmmProxyMaker 快捷键扩展
-PickerHotkeyVK 指定虚拟键（1–255），PickerHotkeyModifiers 为 Alt=1、Ctrl=2、Shift=4、Win=8 的组合。默认 Insert；保存配置时保留这两个字段。启动时先尝试自定义键，注册失败时使用 Insert/Pause/Scroll Lock 回退；修改后重启游戏生效。
+## PatchFontBridge 扩展
 
-PickerRequireGameWindow=1：选择器等待本进程游戏窗口，字体钩子安装时机保持不变。FontPreset OverrideFont 默认关闭；快捷键配置不自动修改字体、字集或代码页。
+以下字段只存在于 PatchFontBridge 构建，选择器保存配置时会保留。修改后重启游戏生效。
 
-WinmmProxyMaker 1.3.1：FontNameW 可省略；读取配置不会提前返回，快捷键与启动显示配置仍然生效。启动隐藏不依赖全局热键注册成功。
+| 字段 | 默认值 | 含义 |
+| --- | --- | --- |
+| `PickerHotkeyVK` | `45` | 切换键的虚拟键码（1–255），默认 Insert |
+| `PickerHotkeyModifiers` | `0` | Alt=1、Ctrl=2、Shift=4、Win=8 之和 |
+| `PickerRequireGameWindow` | `0` | 为 `1` 时，本进程出现可见的游戏窗口后才建立选择器 |
+
+- 自定义键被占用时依次尝试 Insert、Pause、Scroll Lock；注册结果写入 `FontHook.trace.log`。
+- `PickerRequireGameWindow=1` 时，游戏窗口消失后约两秒内释放快捷键，窗口再次出现时重新注册；
+  自定义键可用后会取代回退键。字体钩子的安装时机不受影响。
+- `PickerShowOnStartup=0` 始终隐藏启动，与是否存在保存的配置、快捷键是否注册成功无关。
+- 选择器标题包含进程名与 PID。从任务栏或以 Alt+F4 关闭选择器只会隐藏它。
+- `FontHook.ini` 可以是 UTF-8（有无 BOM 均可）、UTF-16 或系统代码页；`=` 两侧可以有空格。
+- `FontHook.trace.log` 每个进程最多写入 4 MB，`EnableDebugLog=1` 时为 64 MB。
+- 同一进程从其他目录再次载入本 DLL 时，后载入的副本只转发 winmm 调用。

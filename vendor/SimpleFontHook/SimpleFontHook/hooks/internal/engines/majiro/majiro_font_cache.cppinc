@@ -33,7 +33,7 @@ static void MajiroTraceLimited(const char* format, ...) {
     char message[2048] = {};
     va_list args;
     va_start(args, format);
-    vsprintf_s(message, format, args);
+    _vsnprintf_s(message, _TRUNCATE, format, args);
     va_end(args);
     Utils::Trace("[DEBUG][Majiro] %s", message);
 }

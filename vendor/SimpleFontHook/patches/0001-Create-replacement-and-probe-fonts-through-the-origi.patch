@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PatchFontBridge <patchfontbridge@example.invalid>
+Date: Wed, 23 Dec 2026 20:12:44 +0800
+Subject: [PATCH 1/8] Create replacement and probe fonts through the original
+ CreateFontIndirectExW
+
+
+diff --git a/SimpleFontHook/hooks/font_hooks.h b/SimpleFontHook/hooks/font_hooks.h
+index a7ac840..cb691c1 100644
+--- a/SimpleFontHook/hooks/font_hooks.h
++++ b/SimpleFontHook/hooks/font_hooks.h
+@@ -4,4 +4,5 @@
+ namespace FontHooks {
+     void Install(HMODULE hModule);
+     void PrepareForProcessExit();
++    HFONT CreateProbeFont(const LOGFONTW* font);
+ }
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc b/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
+index 3dafa49..966a005 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_font_creation.cppinc
+@@ -1,4 +1,14 @@
+ // GDI font creation hooks.
++namespace FontHooks {
++HFONT CreateProbeFont(const LOGFONTW* font) {
++    if (!font) return nullptr;
++    // Translation hooks commonly force a face in CreateFont/Indirect A/W.
++    // Probe the requested face through the original extended entry instead.
++    ENUMLOGFONTEXDVW request = {};
++    request.elfEnumLogfontEx.elfLogFont = *font;
++    return orgCreateFontIndirectExW(&request);
++}
++}
+ HFONT WINAPI newCreateFontA(int nH, int nW, int nE, int nO, int nWt, DWORD fI, DWORD fU, DWORD fS, DWORD fC, DWORD fOP, DWORD fCP, DWORD fQ, DWORD fPF, LPCSTR lpszF) {
+     EnsureInitialized();
+     DetectCharset(fC);
+@@ -14,7 +24,7 @@ HFONT WINAPI newCreateFontA(int nH, int nW, int nE, int nO, int nWt, DWORD fI, D
+         SoftpalShouldUseNaturalReplacementWidth()) {
+         LOGFONTW replacementLogfont = {};
+         if (BuildReplacementLogFont(sourceLogfont, replacementLogfont)) {
+-            HFONT hFont = orgCreateFontIndirectW(&replacementLogfont);
++            HFONT hFont = FontHooks::CreateProbeFont(&replacementLogfont);
+             RegisterCreatedReplacementFont(hFont, sourceLogfont);
+             if (hFont) return hFont;
+         }
+@@ -35,7 +45,7 @@ HFONT WINAPI newCreateFontA(int nH, int nW, int nE, int nO, int nWt, DWORD fI, D
+             sourceLogfont, replacementLogfont, _ReturnAddress());
+         fH = replacementLogfont.lfHeight;
+         fW = replacementLogfont.lfWidth;
+-        hFont = orgCreateFontW(fH, fW, nE, nO, fWt, fI, fU, fS, fCs, fOP, fCP, fQ, fPF, Config::ForcedFontNameW);
++        hFont = FontHooks::CreateProbeFont(&replacementLogfont);
+     } else {
+         char faceName[LF_FACESIZE] = {};
+         if (lpszF) {
+@@ -65,7 +75,7 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
+         SoftpalShouldUseNaturalReplacementWidth()) {
+         LOGFONTW replacementLogfont = {};
+         if (BuildReplacementLogFont(sourceLogfont, replacementLogfont)) {
+-            HFONT hFont = orgCreateFontIndirectW(&replacementLogfont);
++            HFONT hFont = FontHooks::CreateProbeFont(&replacementLogfont);
+             RegisterCreatedReplacementFont(hFont, sourceLogfont);
+             if (hFont) return hFont;
+         }
+@@ -74,7 +84,9 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
+     if (BgiCompat::ShouldCreateAnsiFontThroughWide()) {
+         LOGFONTW replacementLogfont = {};
+         BuildReplacementLogFont(sourceLogfont, replacementLogfont);
+-        HFONT hFont = orgCreateFontIndirectW(&replacementLogfont);
++        HFONT hFont = Config::EnableFontHook && Config::EnableFaceNameReplace
++            ? FontHooks::CreateProbeFont(&replacementLogfont)
++            : orgCreateFontIndirectW(&replacementLogfont);
+         RegisterCreatedReplacementFont(hFont, sourceLogfont);
+         return hFont;
+     }
+@@ -98,7 +110,9 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
+         lf.lfWidth = replacementLogfont.lfWidth;
+     }
+ 
+-    HFONT hFont = orgCreateFontIndirectA(&lf);
++    HFONT hFont = Config::EnableFontHook && Config::EnableFaceNameReplace
++        ? FontHooks::CreateProbeFont(&replacementLogfont)
++        : orgCreateFontIndirectA(&lf);
+     RegisterCreatedReplacementFont(hFont, sourceLogfont);
+     return hFont;
+ }
+@@ -132,7 +146,9 @@ HFONT WINAPI newCreateFontW(int nH, int nW, int nE, int nO, int nWt, DWORD fI, D
+     fH = replacementLogfont.lfHeight;
+     fW = replacementLogfont.lfWidth;
+ 
+-    HFONT hFont = orgCreateFontW(fH, fW, nE, nO, fWt, fI, fU, fS, fCs, fOP, fCP, fQ, fPF, fF);
++    HFONT hFont = Config::EnableFontHook && Config::EnableFaceNameReplace
++        ? FontHooks::CreateProbeFont(&replacementLogfont)
++        : orgCreateFontW(fH, fW, nE, nO, fWt, fI, fU, fS, fCs, fOP, fCP, fQ, fPF, fF);
+     RegisterCreatedReplacementFont(hFont, sourceLogfont);
+     return hFont;
+ }
+@@ -158,7 +174,9 @@ HFONT WINAPI newCreateFontIndirectW(const LOGFONTW* lplf) {
+     if (Config::EnableFontWeight && Config::FontWeight > 0) lf.lfWeight = Config::FontWeight;
+     BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, lf, _ReturnAddress());
+ 
+-    HFONT hFont = orgCreateFontIndirectW(&lf);
++    HFONT hFont = Config::EnableFontHook && Config::EnableFaceNameReplace
++        ? FontHooks::CreateProbeFont(&lf)
++        : orgCreateFontIndirectW(&lf);
+     RegisterCreatedReplacementFont(hFont, sourceLogfont);
+     return hFont;
+ }
+diff --git a/SimpleFontHook/hooks/internal/model/font_hooks_replacement_cache.cppinc b/SimpleFontHook/hooks/internal/model/font_hooks_replacement_cache.cppinc
+index 1566f3f..1f690f0 100644
+--- a/SimpleFontHook/hooks/internal/model/font_hooks_replacement_cache.cppinc
++++ b/SimpleFontHook/hooks/internal/model/font_hooks_replacement_cache.cppinc
+@@ -183,7 +183,9 @@ static HFONT GetOrCreateReplacementFont(HFONT originalFont, const LOGFONTW& sour
+         return cached;
+     }
+ 
+-    HFONT replacementFont = orgCreateFontIndirectW(&replacementLogfont);
++    HFONT replacementFont = Config::EnableFontHook && Config::EnableFaceNameReplace
++        ? FontHooks::CreateProbeFont(&replacementLogfont)
++        : orgCreateFontIndirectW(&replacementLogfont);
+     DWORD createErr = GetLastError();
+     if (Config::EnableDebugLog) {
+         DebugTraceLogFontW("source", sourceLogfont);
+diff --git a/SimpleFontHook/ui/font_picker.cpp b/SimpleFontHook/ui/font_picker.cpp
+index 48f1404..9445603 100644
+--- a/SimpleFontHook/ui/font_picker.cpp
++++ b/SimpleFontHook/ui/font_picker.cpp
+@@ -2,6 +2,7 @@
+ #include "font_picker.h"
+ #include "../font/font_patcher.h"
+ #include "../framework.h"
++#include "../hooks/font_hooks.h"
+ #include <algorithm>
+ #include <commctrl.h>
+ #include <windowsx.h>
+diff --git a/SimpleFontHook/ui/internal/font_picker_font_list.cppinc b/SimpleFontHook/ui/internal/font_picker_font_list.cppinc
+index 8bd6499..0630328 100644
+--- a/SimpleFontHook/ui/internal/font_picker_font_list.cppinc
++++ b/SimpleFontHook/ui/internal/font_picker_font_list.cppinc
+@@ -243,7 +243,7 @@ static bool ReadFontDataByFace(const std::wstring& face, BYTE preferredCharset,
+         lf.lfCharSet = charsets[i];
+         wcsncpy_s(lf.lfFaceName, face.c_str(), LF_FACESIZE - 1);
+ 
+-        HFONT hFont = CreateFontIndirectW(&lf);
++        HFONT hFont = FontHooks::CreateProbeFont(&lf);
+         if (!hFont) {
+             Utils::EndWatchdogStage("createfont-failed");
+             continue;
+@@ -452,7 +452,7 @@ static void SetAppliedFontForHook(const std::wstring& face) {
+     } else {
+         LOGFONTW lf = {};
+         wcsncpy_s(lf.lfFaceName, face.c_str(), LF_FACESIZE - 1);
+-        HFONT hFont = CreateFontIndirectW(&lf);
++        HFONT hFont = FontHooks::CreateProbeFont(&lf);
+         if (hFont) {
+             ansiName = Utils::GetFontEnglishName(hFont);
+             DeleteObject(hFont);
+@@ -746,7 +746,7 @@ static void ApplySelectedFont() {
+         // Use English face name for ANSI hooks if possible to avoid encoding issues with Chinese names.
+         LOGFONTW lf = { 0 };
+         wcscpy_s(lf.lfFaceName, name.c_str());
+-        HFONT hFont = CreateFontIndirectW(&lf);
++        HFONT hFont = FontHooks::CreateProbeFont(&lf);
+         if (hFont) {
+             ansiName = Utils::GetFontEnglishName(hFont);
+             if (!ansiName.empty()) {
