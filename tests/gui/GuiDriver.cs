@@ -922,6 +922,7 @@ static class GuiDriver {
     static void Neutralize(Form form) {
         object s = Session(form);
         foreach (string field in new[] { "GameText", "GamePath", "PatchText", "PatchPath" }) Set(s, field, Neutral((string)Get(s, field)));
+        foreach (object candidate in (IList)Get(s, "Patches")) Set(candidate, "Path", Neutral((string)Get(candidate, "Path")));
         object record = Get(s, "Record");
         if (record != null) foreach (string field in new[] { "Root", "SourcePatch", "ProxyLog" }) Set(record, field, Neutral((string)Get(record, field)));
         var recent = (List<string>)Get(form, "preferences.Games");
