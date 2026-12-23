@@ -1,13 +1,10 @@
-* text=auto
-*.cs   text eol=crlf
-*.ps1  text eol=crlf
-*.cmd  text eol=crlf
-*.bat  text eol=crlf
-*.asm  text eol=crlf
-*.cpp  text eol=crlf
-*.h    text eol=crlf
+# Text is CRLF in every checkout, whatever core.autocrlf says: some of these files are embedded in the
+# programs or shipped in the release, and the same commit has to produce the same bytes everywhere.
+* text=auto eol=crlf
+
 *.dll  binary
 *.lib  binary
 *.exe  binary
 *.png  binary
 *.ico  binary
+*.zip  binary
