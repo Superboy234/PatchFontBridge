@@ -232,10 +232,10 @@ Exit codes: 0 success, 1 failure, 2 wrong usage.").Replace("\r\n", "\n");
         }
 
         if (a.Has("--dry-run")) { DryRun(analysis, host, patch, startup, placement, original, preset, state); return Ok; }
-        Integration.Upgrade(game, () => {
+        Integration.Upgrade(game, settings => {
             Core.BindPatch(analysis, patch);
             string staging = Path.Combine(Path.GetDirectoryName(game), Installation.Folder, "builds");
-            Integration.Install(Core.Build(analysis, host, staging, startup, Console.WriteLine, placement, original, preset), Console.WriteLine);
+            Integration.Install(Core.Build(analysis, host, staging, startup, Console.WriteLine, placement, original, preset), Console.WriteLine, settings);
         }, Console.WriteLine);
         var preferences = Preferences.Load();
         preferences.Remember(game);

@@ -40,13 +40,13 @@ sealed class InstallRequest {
     /// <summary>Builds and installs. Reads the game again, so a file changed since the review is noticed.</summary>
     public void Execute(Action<string> log) {
         string staging = Path.Combine(Root, ".WinmmProxyMaker", "builds");
-        Integration.Upgrade(Game, () => {
+        Integration.Upgrade(Game, settings => {
             Analysis analysis = Core.AnalyzeGame(Game);
             Core.BindPatch(analysis, Patch);
             Candidate host = analysis.Candidates.FirstOrDefault(c => c.Name == Host);
             if (host == null) throw new Exception(L.T("遊戲已變更，不再能使用 " + Host + "。請重新分析。", "The game changed and can no longer use " + Host + ". Analyze it again."));
             string package = Core.Build(analysis, host, staging, Startup, log, Placement, OriginalMode, Preset);
-            Integration.Install(package, log);
+            Integration.Install(package, log, settings);
         }, log);
     }
 }
@@ -229,7 +229,7 @@ sealed class InstallPlan {
             if (file.Gone && !file.Existed) continue;
             bool modified = state.Modified.Any(m => Same(m, file.Target));
             string note = modified ? L.T("安裝後被改過，會先備份", "Changed after the installation; backed up first")
-                : record.SourceGone && Same(file.Relative, record.Payload) ? L.T("漢化補丁的副本。原本的檔案已經不在了，所以會先另存一份到 .WinmmProxyMaker\\backups", "Copy of the patch. The original file is gone, so a copy is saved in .WinmmProxyMaker\\backups first")
+                : Same(file.Relative, record.LastCopy) ? L.T("漢化補丁的副本。原本的檔案已經不在了，所以會先另存一份到 .WinmmProxyMaker\\backups", "Copy of the patch. The original file is gone, so a copy is saved in .WinmmProxyMaker\\backups first")
                 : file.Existed ? L.T("放回安裝前的檔案", "The file from before the installation returns") : file.Role;
             plan.Add(file.Existed ? FileAction.Restore : FileAction.Remove, file.Relative, note);
             if (file.VisibleBackup.Length > 0) plan.Add(FileAction.Remove, InstallRecord.Relative(file.VisibleBackup, record.Root), L.T("原檔已放回，不再需要這份備份", "No longer needed once the original is back"));

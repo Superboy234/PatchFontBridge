@@ -953,7 +953,7 @@ static class GuiDriver {
         }
         if (state == "AnalysisFailed") { Set(scan, "Analysis", null); Set(scan, "AnalysisError", English ? "Not a valid PE file" : "不是有效的 PE 檔案"); }
         string root = Path.GetDirectoryName(game);
-        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall" || state == "Interrupted" || state == "FilesMissing") {
+        if (state == "Waiting" || state == "Loaded" || state == "LoadFailed" || state == "Modified" || state == "HostOutdated" || state == "LegacyInstall" || state == "Interrupted" || state == "FilesMissing" || state == "PatchGone") {
             object install = state == "Loaded" ? InstallState(true, English ? "Loaded" : "漢化與 SimpleFontHook 已成功載入", false)
                 : state == "LoadFailed" ? InstallState(false, English ? "The patch failed to load: a DLL it depends on is missing (error 126)" : "漢化補丁載入失敗：找不到它需要的其他 DLL（錯誤 126）", false)
                 : state == "Modified" ? InstallState(false, "", false, Path.Combine(root, "version.dll"), Path.Combine(root, "winmm.dll"))
@@ -963,6 +963,11 @@ static class GuiDriver {
             Set(record, "Legacy", state == "LegacyInstall");
             Set(record, "Pending", state == "Interrupted");
             if (state == "FilesMissing") foreach (string file in new[] { "version.dll", "translation_patch_8c1f03ab.dll" }) ((IList)Get(record, "Missing")).Add(file);
+            if (state == "PatchGone") {
+                ((IList)Get(record, "Missing")).Add("version.dll");
+                Set(record, "SourceGone", true);
+                foreach (string file in new[] { "translation_patch_8c1f03ab.dll", "story.ttf" }) ((IList)Get(record, "Copies")).Add(file);
+            }
             Set(scan, "Install", install); Set(scan, "Record", record);
         }
         if (state == "RecordUnreadable") Set(scan, "Install", InstallState(false, English ? "Cannot check the installation: the file install.xml is in use by another program." : "無法確認安裝狀態：install.xml 正由另一個程式使用。", false));
@@ -1066,8 +1071,11 @@ static class GuiDriver {
         Pump(200);
         Check(Until(() => Settled(form) && Phase(form) == "Waiting", 120), "and the update succeeds: " + Phase(form) + " " + Describe(form));
         Close(form);
+        string farHash = Hash(copied);
         Directory.Delete(downloads, true);
         Check(RestoreTruth("patch gone, restore", farGame).Contains("會先另存一份"), "the restore review says that a copy of the patch is kept");
+        // The update restored as well, while the patch was gone.
+        Same(2, Directory.GetFiles(Path.Combine(farRoot, ".WinmmProxyMaker", "backups"), "patch-*.dll", SearchOption.AllDirectories).Count(p => Hash(p) == farHash), "and there it is, like the one from the update");
         form = NewForm();
 
         Title("Mini mode still shows errors");
@@ -1325,7 +1333,7 @@ static class GuiDriver {
                     string suffix = (dark ? "dark" : "light") + "-" + (english ? "en" : "zh") + "-" + dpi;
                     var problems = new List<string>();
                     // Both themes share one layout, so the light one only shows the main states.
-                    foreach (string state in dark ? AllStates.Concat(new[] { "Busy", "Error" }) : new[] { "Empty", "Ready" }) {
+                    foreach (string state in dark ? AllStates.Concat(new[] { "PatchGone", "Busy", "Error" }) : new[] { "Empty", "Ready" }) {
                         Show(form, state);
                         SelectPage(form, 0);
                         problems.AddRange(Clipped(form).Select(p => state + ": " + p));
@@ -1338,6 +1346,9 @@ static class GuiDriver {
                     Render(form, "install-advanced-" + suffix); pictures++;
                     Call(form, "ToggleAdvanced");
                     Show(form, "Loaded");
+                    Call(Session(form), "SettingsRead", Call(New("FontPreset"), "With", Value("FontFields", "None")));
+                    Edit(Session(form), "OverrideFont", true, "Face", "Arial", "Height", 120, "Spacing", 5, "Bold", true, "Vk", 120);
+                    Call(form, "RenderPages");
                     foreach (int page in new[] { 1, 2 }) {
                         SelectPage(form, page);
                         problems.AddRange(Clipped(form).Select(p => "page " + page + ": " + p));

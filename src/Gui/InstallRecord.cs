@@ -38,6 +38,8 @@ sealed class InstallRecord {
 
     /// <summary>The patch is not where it was installed from, and restoring does not bring it back.</summary>
     public bool SourceGone;
+    /// <summary>The installed copy of the patch when it is the last one, relative to the game folder; restoring keeps a copy of it. Otherwise empty.</summary>
+    public string LastCopy = "";
     /// <summary>When the patch is gone: its installed copy and the fonts it needs, relative to the game folder. Empty when that copy is missing or changed as well.</summary>
     public readonly List<string> Copies = new List<string>();
 
@@ -98,8 +100,9 @@ sealed class InstallRecord {
         record.Logs.AddRange(r.Logs.Select(log => Relative(log, r.Root)));
         record.LastRun = ReadLastRun(record);
         record.SourceGone = record.SourcePatch.Length > 0 && !File.Exists(record.SourcePatch) && !record.Files.Any(f => f.Existed && Same(f.Target, record.SourcePatch));
-        RecordedFile copy = record.Files.FirstOrDefault(f => !f.Gone && Same(f.Relative, record.Payload));
-        if (record.SourceGone && copy != null && Core.Hash(copy.Target) == copy.InstalledHash) {
+        record.LastCopy = Relative(Integration.LastCopyOfPatch(r) ?? "", r.Root);
+        RecordedFile copy = record.Files.FirstOrDefault(f => Same(f.Relative, record.LastCopy));
+        if (copy != null && Core.Hash(copy.Target) == copy.InstalledHash) {
             record.Copies.Add(copy.Relative);
             record.Copies.AddRange(record.Files.Where(f => !f.Gone && !f.Existed && IsFont(f.Target)).Select(f => f.Relative));
         }
