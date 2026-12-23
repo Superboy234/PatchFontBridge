@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Text;
 using System.Linq;
@@ -7,12 +8,12 @@ using System.Windows.Forms;
 namespace WinmmProxyMaker {
 /// <summary>Font replacement, menu hotkey and a preview. Nothing is written until an installation or "apply".</summary>
 sealed class FontPage : Page {
-    static readonly int[] Charsets = { -1, 136, 134, 128 };
     static string[] installedFonts;
 
     readonly Banner source;
     readonly CheckOption replaceFont, bold;
     readonly FlatCombo face, charset;
+    readonly List<int> charsets = new List<int> { -1, 136, 134, 128, 129 };
     readonly NumberBox height, width, spacing;
     readonly HotkeyBox hotkey;
     readonly TextBlock faceHint, hotkeyHint;
@@ -37,7 +38,7 @@ sealed class FontPage : Page {
 
         height = new NumberBox(ui, 50, 200) { Name = "height" };
         width = new NumberBox(ui, 50, 200) { Name = "width" };
-        spacing = new NumberBox(ui, -10, 30) { Name = "spacing" };
+        spacing = new NumberBox(ui, FontPreset.MinSpacing, FontPreset.MaxSpacing) { Name = "spacing" };
         Box metrics = Box.Row(ui, 12);
         AddMetric(metrics, L.T("高度 %", "Height %"), height);
         AddMetric(metrics, L.T("寬度 %", "Width %"), width);
@@ -45,9 +46,7 @@ sealed class FontPage : Page {
         AddRow(font, L.T("大小", "Size"), metrics, null);
         bold = AddBelow(font, new CheckOption(ui, L.T("粗體", "Bold"), "") { Name = "bold" });
         charset = new FlatCombo(ui, false) { Name = "charset", AccessibleName = L.T("字集", "Character set") };
-        charset.Items.AddRange(new object[] {
-            L.T("保留遊戲原本的字集", "Keep the game's own"), L.T("繁體中文（Big5）", "Traditional Chinese (Big5)"),
-            L.T("簡體中文（GB2312）", "Simplified Chinese (GB2312)"), L.T("日文（Shift-JIS）", "Japanese (Shift-JIS)") });
+        charset.Items.AddRange(charsets.Select(c => (object)FontPreset.CharsetName(c)).ToArray());
         AddRow(font, L.T("字集", "Character set"), charset, null);
 
         Box sampleCard = Content.Add(Box.NewCard(ui, 10));
@@ -102,7 +101,7 @@ sealed class FontPage : Page {
         if (rendering) return;
         Main.EditPreset(new FontPreset {
             OverrideFont = replaceFont.Checked, Face = face.Text.Trim(), Height = (int)height.Value, Width = (int)width.Value, Spacing = (int)spacing.Value,
-            Bold = bold.Checked, Charset = Charsets[Math.Max(0, charset.SelectedIndex)], Vk = vk, Modifiers = modifiers
+            Bold = bold.Checked, Charset = charsets[Math.Max(0, charset.SelectedIndex)], Vk = vk, Modifiers = modifiers
         });
     }
 
@@ -117,7 +116,11 @@ sealed class FontPage : Page {
             width.Value = p.Width;
             spacing.Value = p.Spacing;
             bold.Checked = p.Bold;
-            charset.SelectedIndex = Math.Max(0, Array.IndexOf(Charsets, p.Charset));
+            if (!charsets.Contains(p.Charset)) {
+                charsets.Add(p.Charset);
+                charset.Items.Add(FontPreset.CharsetName(p.Charset));
+            }
+            charset.SelectedIndex = charsets.IndexOf(p.Charset);
             vk = p.Vk;
             modifiers = p.Modifiers;
             hotkey.ShowKeys(p.HotkeyText());
@@ -129,7 +132,8 @@ sealed class FontPage : Page {
             source.Set(DescribeSource(s));
             bool missing = p.OverrideFont && p.Face.Length > 0 && !FontExists(p.Face);
             string problem = s.PresetProblem;
-            faceHint.Set(problem ?? (missing ? L.T("這台電腦沒有這個字型，遊戲會改用別的字型。", "This font is not installed here; the game will use another one.") : ""), problem != null ? Tone.Error : Tone.Warning);
+            faceHint.Set(problem ?? (missing ? L.T("這台電腦沒有這個字型，遊戲會改用別的字型。", "This font is not installed here; the game will use another one.")
+                : p.OverrideFont && p.Face.Length == 0 ? L.T("沒有選字型：遊戲保留原本的字型，只套用下面的大小與樣式。", "No font chosen: the game keeps its own font and only the size and style below apply.") : ""), problem != null ? Tone.Error : missing ? Tone.Warning : Tone.Neutral);
             ((Box)faceHint.Parent.Parent).Show(faceHint.Parent, faceHint.Text.Length > 0);
 
             preview.Set(p, Main.SampleText);
@@ -138,7 +142,7 @@ sealed class FontPage : Page {
                 : L.T("目前不會替換字型，遊戲會用漢化補丁自己的字型；這裡只是讓你先比較。", "The font is not replaced at the moment; the game uses the patch's own font. This is only for comparison."), Tone.Neutral);
             hotkeyHint.Set(hotkeyProblem ?? DescribeHotkey(s), hotkeyProblem != null ? Tone.Error : Tone.Neutral);
 
-            apply.Enabled = idle && s.Phase == GamePhase.Loaded && problem == null;
+            apply.Enabled = idle && s.IsSettled && s.Install.Loaded && problem == null;
             distribute.Enabled = idle && problem == null && Main.RecentGames.Count > 0;
             BarText.Set(DescribeApply(s), Tone.Neutral);
         }
@@ -169,7 +173,7 @@ sealed class FontPage : Page {
         if (s.GamePath.Length == 0) return L.T("還沒選擇遊戲", "No game chosen");
         if (!s.IsSettled) return "";
         if (!s.Install.Installed) return L.T("安裝時會一起寫入，不必另外套用", "Written during the installation; nothing to apply here");
-        return s.Phase == GamePhase.Loaded ? L.T("下次啟動遊戲生效", "Takes effect the next time the game starts") : L.T("確認漢化載入成功後才能套用", "Available once the patch is confirmed to load");
+        return s.Install.Loaded ? L.T("下次啟動遊戲生效", "Takes effect the next time the game starts") : L.T("確認漢化載入成功後才能套用", "Available once the patch is confirmed to load");
     }
 }
 }

@@ -73,12 +73,12 @@ sealed partial class MainForm {
     void Remember(string path) {
         missingGames.Remove(path);
         if (preferences.Games.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
-        preferences.Games.Insert(0, path);
+        preferences.Remember(path);
         preferences.Save();
     }
 
     void Forget(string path) {
-        preferences.Games.RemoveAll(g => string.Equals(g, path, StringComparison.OrdinalIgnoreCase));
+        preferences.Forget(path);
         preferences.Save();
         RenderPages();
     }
@@ -137,7 +137,22 @@ sealed partial class MainForm {
 
     public void ToggleAdvanced() { AdvancedOpen = !AdvancedOpen; RenderPages(); }
     public void ChoosePlacement(string placement) { session.ChoosePlacement(placement); RenderPages(); }
-    public void ChooseHost(string host) { session.Host = host; RenderPages(); }
+    /// <summary>Opens the options at the entry DLL, which the user has to choose.</summary>
+    public void ShowHostChoice() {
+        // Leaving mini mode disposes the button that was clicked, so not inside its click.
+        BeginInvoke((Action)delegate {
+            AdvancedOpen = true;
+            if (Mini) {
+                SwitchMini();
+                preferences.Save();
+                Rebuild();
+            } else RenderPages();
+            Control host = Controls.Find("host", true)[0];
+            host.Select();
+            CurrentPage.Reveal(host);
+        });
+    }
+    public void ChooseHost(string host) { session.ChooseHost(host); RenderPages(); }
     public void ChooseOriginalMode(string mode) { session.OriginalMode = mode; RenderPages(); }
     public void ChooseStartup(StartupMode mode) { session.Startup = mode; RenderPages(); }
     public void EditPreset(FontPreset preset) { session.EditPreset(preset); RenderPages(); }
@@ -167,6 +182,11 @@ sealed partial class MainForm {
         InstallState state = null;
         InstallRecord record = null;
         if (!await Work(L.T("正在檢查已安裝的檔案…", "Checking the installed files…"), () => { state = GameScan.Inspect(path); record = InstallRecord.Read(path); })) return;
+        if (state.Installed && record == null) {
+            Tell(Tone.Error, L.T("讀不到安裝紀錄", "The installation record cannot be read"), state.Reason);
+            await Scan(true);
+            return;
+        }
         if (!state.Installed) {
             Tell(Tone.Info, L.T("這個遊戲沒有安裝紀錄", "There is no installation record for this game"), L.T("沒有需要還原的檔案。", "Nothing has to be restored."));
             await Scan(true);
@@ -175,7 +195,7 @@ sealed partial class MainForm {
         if (!Confirm(ReviewContent.ForRestore(path, record, state))) return;
         bool force = state.Modified.Count + state.Lost.Count > 0;
         if (await Work(L.T("正在還原…", "Restoring…"), () => Integration.Restore(state.Marker, WriteLog, force)))
-            if (state.Lost.Count > 0) Tell(Tone.Warning, L.T("已還原，但有檔案沒有備份", "Restored, except for files without a backup"), L.T("這些檔案保留原本的內容，請用原來的補丁或遊戲檔案取代：", "These files were left as they are; replace them with the files of the patch or the game:") + "\n" + string.Join("\n", state.Lost));
+            if (state.Lost.Count > 0) Tell(Tone.Warning, L.T("已還原，但有檔案沒有備份", "Restored, except for files without a backup"), L.T("這些原檔沒有備份，所以沒有還原。請用原來的補丁或遊戲檔案補上：", "These originals had no backup and were not restored. Put back the files of the patch or the game:") + "\n" + string.Join("\n", state.Lost));
             else Tell(Tone.Success, L.T("已還原", "Restored"), L.T("遊戲資料夾回到安裝前的狀態。", "The game folder is back to its state before the installation."));
         await Scan(true);
     }
@@ -211,7 +231,7 @@ sealed partial class MainForm {
     // ---- Font settings of installed games ---------------------------------------------------
 
     public async void ApplyPreset() {
-        if (Busy || session.Phase != GamePhase.Loaded) return;
+        if (Busy || !session.IsSettled || !session.Install.Loaded) return;
         string path = session.GamePath;
         FontPreset preset = session.Preset;
         if (await Work(L.T("正在寫入字型設定…", "Writing the font settings…"), () => Integration.ApplyPreset(path, preset, WriteLog))) {
@@ -281,6 +301,7 @@ sealed partial class MainForm {
         int revision = session.Revision;
         InstallRecord record = session.Record;
         InstallState state = null;
+        FontPreset preset = null;
         try {
             await Task.Run(() => {
                 stamp = InstallRecord.Fingerprint(path, record);
@@ -288,6 +309,7 @@ sealed partial class MainForm {
                 hotkey = InstallRecord.RegisteredHotkey(path);
                 record = InstallRecord.Read(path);
                 state = GameScan.Inspect(path);
+                preset = GameScan.ReadPreset(path, state.Installed);
             });
         }
         catch (IOException) { state = null; }
@@ -297,6 +319,7 @@ sealed partial class MainForm {
         if (state.Installed != session.Install.Installed) { StartScan(true); return; }
         bool wasLoaded = session.Install.Loaded;
         session.UpdateInstall(state, record, hotkey, stamp);
+        session.SettingsRead(preset);
         if (state.Loaded || session.Phase == GamePhase.LoadFailed) watchLaunchUntil = DateTime.MinValue;
         if (state.Loaded != wasLoaded) WriteLog(state.Reason);
         RenderPages();

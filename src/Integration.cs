@@ -317,15 +317,13 @@ static class Integration {
         FileOps.Write(old.Marker, markerBytes);
     }
 
-    /// <summary>Keeps font settings the user changed in the game, or all of them when the update brought no preset.</summary>
+    /// <summary>The update keeps FontHook.ini as it was; a preset it brought changes only what the preset names.</summary>
     static void CarrySettings(string game, Installation old, Dictionary<string, Snapshot> snapshots) {
         var before = old.Files.FirstOrDefault(f => IsSettings(old, f));
         if (before == null || snapshots[before.Target] == null || !File.Exists(Marker(game))) return;
         byte[] settings = snapshots[before.Target].Bytes;
         var r = Installation.Load(Marker(game));
         var preset = r.Xml.Element("FontPreset");
-        string hash = FileOps.Hash(settings);
-        if (preset != null && (before.IsInstalled(hash) || before.IsOriginal(hash))) return;
         SaveSettings(r, preset == null ? Configure(settings) : FontPreset.Read(preset).Apply(settings));
     }
 

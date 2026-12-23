@@ -16,7 +16,7 @@ sealed class ReviewSection {
 
 /// <summary>Everything the user is asked to confirm, without any controls.</summary>
 sealed class ReviewContent {
-    public string Title = "", Intro = "", Confirm = "", Warning = "";
+    public string Title = "", Intro = "", Confirm = "", Warning = "", WarningTitle = "";
     public bool Danger;
     public readonly List<ReviewSection> Sections = new List<ReviewSection>();
 
@@ -37,7 +37,7 @@ sealed class ReviewContent {
         c.Path(L.T("漢化補丁來源（" + source + "）", "Patch source (" + source + ")"), r.Patch);
         c.Files(L.T("會變動的檔案", "Files that change"), plan.Items);
         c.Say(L.T("原漢化 DLL", "Original patch DLL"), plan.OriginalNote);
-        c.Say(L.T("字型與快捷鍵", "Font and hotkey"), Describe(r.Preset));
+        c.Say(L.T("字型與快捷鍵", "Font and hotkey"), (r.KeepSettings ? L.T("維持遊戲目前的設定：", "The game's present settings stay: ") : "") + Describe(r.Preset));
         c.Say(L.T("載入入口與啟動時機", "Entry DLL and load time"), r.Host + L.T("（", " (") + r.HostEvidence + L.T("）", ")") + "\n" + Describe(r.Startup));
         return c;
     }
@@ -50,7 +50,9 @@ sealed class ReviewContent {
             Intro = L.T("會移除本工具安裝的檔案，並放回安裝前的原檔。請先關閉遊戲。", "The files this tool installed are removed and the originals return. Close the game first.")
         };
         if (modified) c.Warning = L.T("有 " + state.Modified.Count + " 個檔案在安裝後被改過。繼續的話，會先把它們備份到 .WinmmProxyMaker\\backups，再還原。", (state.Modified.Count == 1 ? "1 file was" : state.Modified.Count + " files were") + " changed after the installation. If you continue, they are first backed up to .WinmmProxyMaker\\backups, then restored.");
-        if (state.Lost.Count > 0) c.Warning += (modified ? "\n" : "") + L.T("有 " + state.Lost.Count + " 個原檔的備份不見了，無法放回。繼續的話，這些檔案會保留目前的內容，其餘照常還原。", "The backup of " + (state.Lost.Count == 1 ? "1 original file" : state.Lost.Count + " original files") + " is gone. If you continue, those files stay as they are now and everything else is restored.");
+        if (state.Lost.Count > 0) c.Warning += (modified ? "\n" : "") + L.T("有 " + state.Lost.Count + " 個原檔的備份不見了，無法放回。繼續的話，其餘檔案會照常還原；這些檔案的情況列在下面。", "The backup of " + (state.Lost.Count == 1 ? "1 original file" : state.Lost.Count + " original files") + " is gone, so " + (state.Lost.Count == 1 ? "it" : "they") + " cannot return. If you continue, everything else is restored; the list below says what happens to " + (state.Lost.Count == 1 ? "this file." : "these files."));
+        c.WarningTitle = state.Lost.Count == 0 ? L.T("有檔案被改過", "Some files were changed")
+            : modified ? L.T("有檔案被改過，也有備份不見了", "Some files were changed, and a backup is gone") : L.T("有原檔的備份不見了", "The backup of an original file is gone");
         string root = System.IO.Path.GetDirectoryName(game);
         c.Path(L.T("遊戲資料夾", "Game folder"), root);
         if (modified) c.Files(L.T("被改過的檔案", "Changed files"), state.Modified.Select(m => new PlanItem { Action = FileAction.Update, Path = Relative(m, root), Note = L.T("目前的內容會先備份", "The current content is backed up first") }));
@@ -78,9 +80,9 @@ sealed class ReviewContent {
         string text;
         if (!p.OverrideFont) text = L.T("保留漢化補丁的字型", "The patch's own font is kept");
         else {
-            text = p.Face + L.T("，高度 " + p.Height + "%，寬度 " + p.Width + "%，字距 " + p.Spacing, ", height " + p.Height + "%, width " + p.Width + "%, spacing " + p.Spacing);
+            text = (p.Face.Length > 0 ? p.Face : L.T("不換字型", "The font itself stays")) + L.T("，高度 " + p.Height + "%，寬度 " + p.Width + "%，字距 " + p.Spacing, ", height " + p.Height + "%, width " + p.Width + "%, spacing " + p.Spacing);
             if (p.Bold) text += L.T("，粗體", ", bold");
-            if (p.Charset >= 0) text += L.T("，字集 ", ", character set ") + (p.Charset == 136 ? "Big5" : p.Charset == 134 ? "GB2312" : p.Charset == 128 ? "Shift-JIS" : p.Charset.ToString());
+            if (p.Charset >= 0) text += L.T("，字集 ", ", character set ") + FontPreset.CharsetName(p.Charset);
         }
         return text + L.T("。選單快捷鍵 " + p.HotkeyText() + "，啟動時不顯示選單。", ". Menu hotkey " + p.HotkeyText() + "; the menu stays hidden at startup.");
     }
@@ -135,7 +137,7 @@ sealed class ReviewDialog : Form {
         Box page = view.Content;
         page.Add(new TextBlock(ui, content.Title, ui.Title));
         page.Add(TextBlock.Body(ui, content.Intro));
-        if (content.Warning.Length > 0) page.Add(new Banner(ui)).Set(new BannerContent(Tone.Warning, L.T("有檔案被改過", "Some files were changed"), content.Warning));
+        if (content.Warning.Length > 0) page.Add(new Banner(ui)).Set(new BannerContent(Tone.Warning, content.WarningTitle, content.Warning));
         foreach (ReviewSection section in content.Sections) AddSection(page, section);
 
         bar = Box.Row(ui, 8);
@@ -177,6 +179,7 @@ sealed class ReviewDialog : Form {
             case FileAction.Move: return L.T("改名", "Rename");
             case FileAction.Remove: return L.T("移除", "Remove");
             case FileAction.Restore: return L.T("還原", "Restore");
+            case FileAction.Missing: return L.T("缺少", "Missing");
             default: return L.T("不變", "Keep");
         }
     }
@@ -186,6 +189,7 @@ sealed class ReviewDialog : Form {
             case FileAction.Add:
             case FileAction.Restore: return Tone.Success;
             case FileAction.Replace:
+            case FileAction.Missing:
             case FileAction.Move: return Tone.Warning;
             case FileAction.Remove: return Tone.Error;
             case FileAction.Update: return Tone.Info;

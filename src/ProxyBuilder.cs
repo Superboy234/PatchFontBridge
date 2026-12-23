@@ -116,9 +116,8 @@ static partial class Core {
         return folder.Substring(prefix.Length);
     }
 
-    /// <summary>Font files whose names are embedded in the patch, with the place each one was found.</summary>
-    public static Dictionary<string, string> FontResources(string patch, string gameRoot) {
-        byte[] bytes = File.ReadAllBytes(patch);
+    /// <summary>Names of font files embedded in the patch.</summary>
+    public static IEnumerable<string> FontNames(byte[] bytes) {
         // UTF-16 names can start at an odd offset, so that encoding is scanned at both alignments.
         string[] texts = {
             Encoding.ASCII.GetString(bytes),
@@ -129,14 +128,21 @@ static partial class Core {
         foreach (string text in texts)
             foreach (Match m in Regex.Matches(text, @"(?i)(?<=\x00)[a-z0-9][a-z0-9_. -]{0,90}\.(?:ttf|otf|ttc)(?=\x00)"))
                 found.Add(m.Value);
+        return found;
+    }
 
+    public static Exception MissingFont(string name) {
+        return new Exception(L.T("補丁引用的字型資源不存在：" + name + "；請先將原補丁需要的字型放回遊戲目錄",
+            "The patch uses a font file that is missing: " + name + ". Put the patch's fonts back into the game folder first."));
+    }
+
+    /// <summary>The fonts the patch names, with the place each one was found.</summary>
+    public static Dictionary<string, string> FontResources(string patch, string gameRoot) {
         var resources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in found) {
+        foreach (string name in FontNames(File.ReadAllBytes(patch))) {
             string[] places = { Path.Combine(Path.GetDirectoryName(patch), name), Path.Combine(gameRoot, name) };
             string source = places.FirstOrDefault(File.Exists);
-            if (source == null)
-                throw new Exception(L.T("補丁引用的字型資源不存在：" + name + "；請先將原補丁需要的字型放回遊戲目錄",
-                    "The patch uses a font file that is missing: " + name + ". Put the patch's fonts back into the game folder first."));
+            if (source == null) throw MissingFont(name);
             resources[name] = source;
         }
         return resources;
