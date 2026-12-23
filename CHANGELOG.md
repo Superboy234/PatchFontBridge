@@ -6,6 +6,41 @@
 
 ### 中文
 
+**載入入口與代理**
+
+- 代理改由通用範本產生：安裝時讀取這台電腦的系統 DLL，寫入相同的匯出名稱與序號。不同 Windows 版本不再因為匯出表差異而少了入口。
+- 支援的系統 DLL 由 13 種增加到 42 種，並支援延遲匯入。無法使用的入口會說明原因；遊戲資料夾已有其他 mod 的同名 DLL 時會提醒，不會自動選用。
+- 新的預設啟動時機「進入點前」：漢化在主執行緒上、遊戲程式碼執行之前載入，不再和遊戲搶時間，也不在 loader lock 內等待其他執行緒。原本的背景執行緒與 `DllMain` 模式仍可選擇。
+- 選擇子資料夾時只有漢化補丁的副本和字型放在裡面，不再需要第二個橋接 DLL。
+- 代理不依賴 CRT，不在遊戲的堆疊上放大型緩衝區；紀錄檔有大小上限，並包含時間與程式名稱。
+
+**安裝與還原**
+
+- 修正換遊戲後仍沿用上一個遊戲的漢化補丁，結果把錯的補丁裝進新遊戲的問題。
+- 修正其他程式剛好在啟動或結束時，安裝、更新、還原偶爾以 `NullReferenceException` 失敗的問題；檢查執行中程式也快很多。
+- 檔案被防毒軟體或尚未結束的程式短暫鎖住時會重試；寫入改為原子取代，中途斷電後可以繼續還原。
+- 檔案被其他工具改過時可以強制還原，會先備份那些檔案。備份遺失時會從 `.bak` 或相同內容的檔案找回。
+- 遊戲資料夾移動後仍可還原；紀錄中的路徑若離開遊戲資料夾會被拒絕。
+- 更新時沿用原本的入口、位置與啟動時機，並保留在遊戲內改過的字型設定；更新失敗會回到原本的安裝。
+- 載入失敗時說明可能原因，例如缺少相依 DLL、被防毒軟體隔離或被 Windows 安全性原則封鎖。
+
+**介面**
+
+- 重新設計安裝、字型與說明三個頁面：自動尋找漢化補丁，安裝、更新、還原前列出每個檔案的變動。
+- 分析與檔案操作都在背景執行，視窗不再卡住。支援鍵盤操作、螢幕閱讀器名稱、高對比與多螢幕 DPI。
+
+**命令列**
+
+- 新增一步完成的 `install <遊戲.exe>`、`list`、`help`、`version`，以及 `--dry-run`、`--force`、`--startup`、`--json`、`--lang`。1.4 的命令仍然可用。
+- 輸出在任何主控台字碼頁都正確，重新導向時為 UTF-8。不帶參數執行會顯示說明，不再開啟視窗。結束碼 2 代表用法錯誤。
+
+**SimpleFontHook**
+
+- 更新到上游 2.9，本地修改改為獨立的補丁檔。
+- DLL 不再使用 UPX 加殼。1.4 內建的加殼版本曾被 Microsoft Defender 誤判並隔離。
+- `FontHook.ini` 可以是 UTF-8、UTF-16 或系統字碼頁；紀錄檔有大小上限；過長的紀錄訊息不再讓遊戲中止。
+- 沒有遊戲視窗時會釋放選單快捷鍵；關閉選單視窗只會隱藏它。
+
 **建置與測試**
 
 - 每次推送都會在 Windows Server 2022 與 2025 上建置並執行全部測試，同時記錄該版本 Windows 的系統 DLL 匯出表。
@@ -16,6 +51,41 @@
 - 測試失敗時會印出工具本身的完整訊息；修正 `tests/verify.ps1` 在日文系統的 Windows PowerShell 5.1 無法解析的問題。
 
 ### English
+
+**Entry DLLs and proxies**
+
+- Proxies are generated from one template: installing reads the system DLL on this computer and writes the same export names and ordinals. Entry DLLs no longer disappear because another Windows version exports something different.
+- 42 supported system DLLs instead of 13, and delay-loaded imports are recognized. Entry DLLs that cannot be used are listed with the reason. If another mod already uses the name, you are told and it is never chosen automatically.
+- New default load time, "before the entry point": the patch loads on the main thread before any game code runs. It no longer races with the game, and nothing waits for another thread inside the loader lock. The background thread and `DllMain` modes remain available.
+- With a subfolder, only the copy of the patch and its fonts go there; a second bridge DLL is no longer needed.
+- The proxy does not depend on the CRT and keeps no large buffers on the game's stack. Its log has a size limit and records the time and the program.
+
+**Installing and restoring**
+
+- Fixed: after switching to another game, the previous game's patch stayed selected and was installed into the new game.
+- Fixed: installing, updating and restoring occasionally failed with a `NullReferenceException` when some other program was starting or exiting. The check for running programs is also much faster.
+- Files briefly locked by antivirus software or an exiting program are retried. Files are replaced atomically, and an interrupted operation can still be restored.
+- Files changed by another tool can be restored by force; they are backed up first. A lost backup is recovered from the `.bak` file or an identical copy.
+- A game folder can be moved and still be restored. Recorded paths that leave the game folder are refused.
+- Updating keeps the entry DLL, location, load time and font settings changed in the game. If it fails, the previous installation comes back.
+- A failed load is explained, for example by a missing dependency, a quarantined file or a Windows security policy.
+
+**Interface**
+
+- New install, font and help pages. The patch is found automatically, and every file change is listed before installing, updating or restoring.
+- Analysis and file operations run in the background, so the window no longer freezes. Keyboard use, screen reader names, high contrast and per-monitor DPI are supported.
+
+**Command line**
+
+- New: one-step `install <game.exe>`, `list`, `help`, `version`, and `--dry-run`, `--force`, `--startup`, `--json`, `--lang`. The commands of 1.4 still work.
+- Output is correct in any console code page and UTF-8 when redirected. Running without arguments prints the help instead of opening a window. Exit code 2 means wrong usage.
+
+**SimpleFontHook**
+
+- Updated to upstream 2.9; local changes are now separate patch files.
+- The DLLs are no longer packed with UPX. Microsoft Defender had flagged and quarantined the packed version bundled with 1.4.
+- `FontHook.ini` can be UTF-8, UTF-16 or in the system code page. The log has a size limit, and very long messages no longer end the game.
+- The menu hotkey is released while the game has no window, and closing the menu window only hides it.
 
 **Build and tests**
 

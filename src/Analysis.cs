@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -27,35 +26,6 @@ sealed class Analysis {
 }
 
 static partial class Core {
-    static readonly string[] supported = { "version.dll", "dinput8.dll", "dinput.dll", "dsound.dll", "ddraw.dll", "d3d8.dll", "d3d9.dll", "d3d11.dll", "dxgi.dll", "xinput1_3.dll", "xinput1_4.dll", "wininet.dll", "winhttp.dll" };
-
-    // Merge points for the native work stream; each becomes a single call.
-    /// <summary>Becomes SupportedHosts.</summary>
-    static string[] Hosts() { return supported; }
-
-    /// <summary>Becomes pe.DelayImports().</summary>
-    static Dictionary<string, List<string>> DelayImports(Pe pe) {
-        var method = typeof(Pe).GetMethod("DelayImports");
-        return method == null ? new Dictionary<string, List<string>>() : (Dictionary<string, List<string>>)method.Invoke(pe, null);
-    }
-
-    /// <summary>Becomes ProxyImage.Unsupported(host, systemDll): null when usable, else the reason.</summary>
-    static string HostUnsupported(string host, Pe systemDll) {
-        int slots;
-        var exports = systemDll.Exports(out slots);
-        if (Environment.GetEnvironmentVariable("PFB_PREPARE_PROXIES") == "1") return null;
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("proxy." + Arch(systemDll) + "." + host)) {
-            if (stream == null) return L.T("這個版本沒有內建它的代理", "this version has no proxy for it");
-            using (var memory = new MemoryStream()) {
-                stream.CopyTo(memory);
-                var provided = new Pe(memory.ToArray(), host).Exports(out slots);
-                if (provided.Count != exports.Count || exports.Any(e => !provided.Any(p => p.Name == e.Name && p.Ordinal == e.Ordinal)))
-                    return L.T("內建代理與這個 Windows 版本的匯出不符", "the built-in proxy does not match this Windows version");
-            }
-        }
-        return null;
-    }
-
     public static string Hash(string path) { return FileOps.Hash(path); }
     public static string Arch(Pe p) { return p.Machine == 0x14c ? "x86" : "x64"; }
 
@@ -130,7 +100,7 @@ static partial class Core {
             if (depth > 8 || !visited.Add(pe.PathName)) return;
             try {
                 foreach (var import in pe.Imports()) Follow(import.Key, import.Value, chain, depth, late);
-                foreach (var import in DelayImports(pe)) {
+                foreach (var import in pe.DelayImports()) {
                     var item = import;
                     delayed.Add(() => Follow(item.Key, null, chain, depth, true));
                 }
@@ -139,7 +109,7 @@ static partial class Core {
 
         void Follow(string name, List<string> apis, string chain, int depth, bool late) {
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
-            if (Hosts().Contains(name, StringComparer.OrdinalIgnoreCase)) {
+            if (SupportedHosts.Contains(name, StringComparer.OrdinalIgnoreCase)) {
                 HostUse use;
                 if (!Uses.TryGetValue(name, out use)) Uses[name] = use = new HostUse { Chain = chain, Delayed = late };
                 if (apis != null) use.Apis.UnionWith(apis);
@@ -175,7 +145,7 @@ static partial class Core {
                                              "; the game folder already has this DLL" + Describe(local) + ". Installing replaces it, and that mod will no longer load");
             a.Candidates.Add(c);
         }
-        a.Candidates = a.Candidates.OrderBy(c => c.Foreign ? 2 : c.Delayed ? 1 : 0).ThenBy(c => Array.IndexOf(Hosts(), c.Name)).ToList();
+        a.Candidates = a.Candidates.OrderBy(c => c.Foreign ? 2 : c.Delayed ? 1 : 0).ThenBy(c => Array.IndexOf(SupportedHosts, c.Name)).ToList();
         return a;
     }
 
@@ -185,7 +155,7 @@ static partial class Core {
         try {
             var pe = new Pe(FileOps.Read(system), system);
             if (pe.Machine != machine) return L.T("系統 DLL 的位元數不符", "the system DLL has a different architecture");
-            string reason = HostUnsupported(name, pe);
+            string reason = ProxyImage.Unsupported(name, pe);
             if (reason != null) return reason;
             int slots;
             var exports = new HashSet<string>(pe.Exports(out slots).SelectMany(e => new[] { "#" + e.Ordinal, e.Name }), StringComparer.Ordinal);

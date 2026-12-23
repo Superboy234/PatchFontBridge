@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 
 namespace WinmmProxyMaker {
 /// <summary>What happens to one file.</summary>
@@ -24,7 +23,7 @@ sealed class InstallRequest {
     public bool IsUpdate { get { return Record != null; } }
     public string Root { get { return Path.GetDirectoryName(Game); } }
 
-    /// <summary>The folder below the game folder that receives the proxy and the patch copy, or "".</summary>
+    /// <summary>The folder below the game folder that receives the patch copy and its fonts, or "".</summary>
     public string Folder {
         get {
             if (Placement == "translation") return InstallRecord.TranslationFolder;
@@ -67,8 +66,7 @@ sealed class InstallPlan {
 
         var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         targets["winmm.dll"] = "SimpleFontHook" + L.T("（" + bits + "）", " (" + bits + ")");
-        if (folder.Length > 0) targets[r.Host] = L.T("入口橋接。遊戲只在自己的資料夾找 DLL，由它轉到「" + folder + "」裡的代理", "Entry bridge. The game only looks for DLLs in its own folder, so this file leads to the proxy in “" + folder + "”");
-        targets[Path.Combine(folder, r.Host)] = L.T("載入代理。載入漢化，其他呼叫轉送給 Windows 的 " + r.Host, "Proxy. Loads the patch and forwards every other call to the Windows " + r.Host);
+        targets[r.Host] = L.T("載入代理。載入漢化，其他呼叫轉送給 Windows 的 " + r.Host, "Proxy. Loads the patch and forwards every other call to the Windows " + r.Host);
         targets[Path.Combine(folder, plan.PayloadName(r))] = L.T("漢化補丁的完整副本", "Exact copy of the localization patch");
         foreach (string font in plan.PatchFonts(r)) {
             string target = Path.Combine(folder, font);
@@ -106,11 +104,8 @@ sealed class InstallPlan {
 
     IEnumerable<string> PatchFonts(InstallRequest r) {
         if (!File.Exists(r.Patch)) return new string[0];
-        // Core keeps this scan private; without it the review still works but leaves out the patch's fonts.
-        MethodInfo scan = typeof(Core).GetMethod("FontResources", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string), typeof(string) }, null);
-        if (scan == null) return new string[0];
-        try { return ((Dictionary<string, string>)scan.Invoke(null, new object[] { r.Patch, r.Root })).Keys.ToArray(); }
-        catch (TargetInvocationException e) { Blocker = e.InnerException.Message; return new string[0]; }
+        try { return Core.FontResources(r.Patch, r.Root).Keys; }
+        catch (Exception e) { Blocker = e.Message; return new string[0]; }
     }
 
     void AddLeftovers(InstallRequest r, IEnumerable<string> targets) {

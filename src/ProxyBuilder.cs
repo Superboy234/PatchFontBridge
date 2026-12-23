@@ -117,7 +117,7 @@ static partial class Core {
     }
 
     /// <summary>Font files whose names are embedded in the patch, with the place each one was found.</summary>
-    static Dictionary<string, string> FontResources(string patch, string gameRoot) {
+    public static Dictionary<string, string> FontResources(string patch, string gameRoot) {
         byte[] bytes = File.ReadAllBytes(patch);
         // UTF-16 names can start at an odd offset, so that encoding is scanned at both alignments.
         string[] texts = {

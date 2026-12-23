@@ -11,7 +11,7 @@
 | `src/`、`assets/` | 圖形介面、命令列工具與介面素材 |
 | `SimpleFontHook/` | 內嵌的 x86／x64 SFH DLL |
 | `vendor/SimpleFontHook/` | 對應的 SFH 修改版原始碼與建置依賴 |
-| `prebuilt/` | 內嵌的 x86／x64 代理範本 |
+| `prebuilt/` | 內嵌的 x86／x64 通用代理範本（原始碼在 `src/native/`） |
 | `BUILD_INPUTS.json` | 內嵌 DLL 的 SHA-256 與來源；更換 DLL 時要一起更新，`tests/repo/verify-scripts.ps1` 會核對 |
 
 ## 腳本
@@ -22,7 +22,9 @@
 | --- | --- |
 | `build.ps1` | 建置兩個執行檔，只需要 Windows 內建的 .NET Framework |
 | `build-font-hooks.ps1` | 由原始碼重建 SFH（需要 C++ Build Tools） |
-| `tools/` | 重建代理範本、產生發行包（`package-release.ps1`） |
+| `tools/build-templates.ps1` | 由 `src/native/` 重建代理範本（需要 C++ Build Tools） |
+| `tools/update-build-inputs.ps1` | 更換內嵌 DLL 後更新 `BUILD_INPUTS.json` |
+| `tools/package-release.ps1` | 產生發行包 |
 | `make-icon.ps1` | 重新產生圖示 |
 | `tests/run-all.ps1` | 執行全部測試（需要 C++ Build Tools）；`-Only <名稱>` 只跑部分 |
 

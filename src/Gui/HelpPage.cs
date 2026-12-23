@@ -29,7 +29,7 @@ sealed class HelpPage : Page {
         Question(questions, L.T("translation_patch_<編號>.dll 是什麼？", "What is translation_patch_<number>.dll?"),
             L.T("它是漢化補丁的完整副本，編號來自檔案內容。代理會載入它，請不要刪除或改名。舊版的檔名是 wpm_payload_<編號>.dll。", "An exact copy of the localization patch; the number comes from its content. The proxy loads it, so do not delete or rename it. Older versions called it wpm_payload_<number>.dll."));
         Question(questions, L.T("放在子資料夾，為什麼遊戲資料夾還有 DLL？", "Why is there still a DLL in the game folder when I chose a subfolder?"),
-            L.T("遊戲只會在自己的資料夾找 DLL，所以那裡一定要有一個入口橋接，由它轉到子資料夾。SimpleFontHook 也固定放在遊戲資料夾。", "The game only looks for DLLs in its own folder, so a bridge has to stay there and lead to the subfolder. SimpleFontHook always stays in the game folder too."));
+            L.T("遊戲只會在自己的資料夾找 DLL，所以載入代理和 SimpleFontHook 固定放在那裡。子資料夾只放漢化補丁的副本和它的字型檔。", "The game only looks for DLLs in its own folder, so the proxy and SimpleFontHook always stay there. The subfolder holds the copy of the patch and its fonts."));
         Question(questions, L.T("備份和設定放在哪裡？", "Where are backups and settings?"),
             L.T("字型設定是遊戲資料夾的 FontHook.ini。安裝紀錄和備份都在遊戲資料夾的 .WinmmProxyMaker，還原時要用到，請不要刪除。", "Font settings are in FontHook.ini in the game folder. The installation record and all backups are in .WinmmProxyMaker in the same folder. Restoring needs them, so do not delete it."));
         Question(questions, L.T("快捷鍵沒有反應", "The hotkey does nothing"),

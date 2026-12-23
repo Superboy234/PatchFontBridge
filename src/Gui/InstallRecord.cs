@@ -20,7 +20,7 @@ sealed class RecordedFile {
 /// <summary>The parts of an installation the interface explains to the user. Read-only; Integration owns the file.</summary>
 sealed class InstallRecord {
     public const string TranslationFolder = "漢化補丁";
-    public string Marker = "", Root = "", Host = "", Folder = "", Payload = "", SourcePatch = "", ProxyLog = "";
+    public string Marker = "", Root = "", Host = "", Folder = "", Payload = "", SourcePatch = "", Proxy = "", ProxyLog = "";
     public bool Legacy;
     /// <summary>The installation was interrupted and has to be restored.</summary>
     public bool Pending;
@@ -65,9 +65,9 @@ sealed class InstallRecord {
         string proxy = (string)x.Attribute("PrimaryProxy") ?? "";
         var record = new InstallRecord {
             Marker = marker, Root = root, Legacy = (string)x.Attribute("Format") != "2", Pending = (string)x.Attribute("State") == "pending",
-            Host = Path.GetFileName(proxy), Folder = Path.GetDirectoryName(proxy.Length == 0 ? "x" : proxy) ?? "",
+            Host = Path.GetFileName(proxy), Folder = (string)x.Attribute("Folder") ?? Path.GetDirectoryName(proxy.Length == 0 ? "x" : proxy) ?? "",
             Payload = (string)x.Attribute("Payload") ?? "", SourcePatch = (string)x.Attribute("SourcePatch") ?? "",
-            ProxyLog = proxy.Length == 0 ? "" : Path.Combine(root, proxy) + ".proxy.log"
+            Proxy = proxy, ProxyLog = proxy.Length == 0 ? "" : Path.Combine(root, proxy) + ".proxy.log"
         };
         StartupMode startup;
         if (Enum.TryParse((string)x.Attribute("Startup") ?? "", true, out startup)) record.Startup = startup;
@@ -104,7 +104,8 @@ sealed class InstallRecord {
         if (name.StartsWith("translation_patch_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("wpm_payload_", StringComparison.OrdinalIgnoreCase))
             return L.T("漢化補丁的完整副本", "Exact copy of the localization patch");
         if (Regex.IsMatch(name, @"\.(ttf|otf|ttc)$", RegexOptions.IgnoreCase)) return L.T("漢化補丁使用的字型檔", "Font file used by the patch");
-        if (record.Folder.Length > 0 && file.Relative.Equals(record.Host, StringComparison.OrdinalIgnoreCase))
+        // Before 1.5 a subfolder held the proxy itself, and a second one led to it.
+        if (record.Proxy.IndexOf('\\') > 0 && file.Relative.Equals(record.Host, StringComparison.OrdinalIgnoreCase))
             return L.T("入口橋接，轉到「" + record.Folder + "」裡的代理", "Entry bridge to the proxy in “" + record.Folder + "”");
         return L.T("載入代理，負責載入漢化", "Proxy that loads the patch");
     }

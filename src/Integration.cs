@@ -66,7 +66,7 @@ static class Integration {
             ? L.T("移除原 DLL（仍保留還原備份）", "Remove the original DLL (a restore backup is kept)")
             : L.T("原 DLL 與被取代的 DLL 另存為 .bak", "Keep the original and replaced DLLs as .bak"));
         if (!string.IsNullOrEmpty(folder))
-            lines.Add(L.T("漢化主代理位於「" + folder + "」，根目錄放置入口橋接。", "The main proxy is in \"" + folder + "\"; the game folder gets a bridge."));
+            lines.Add(L.T("漢化補丁的副本位於「" + folder + "」，代理放在遊戲資料夾。", "The copy of the patch is in \"" + folder + "\"; the proxy is in the game folder."));
         if (m.Element("FontPreset") != null) {
             var preset = FontPreset.Read(m.Element("FontPreset"));
             lines.Add(L.T("字型：", "Font: ") + preset.Face + L.T("；快捷鍵：", "; hotkey: ") + preset.HotkeyText());
@@ -110,7 +110,7 @@ static class Integration {
             new XAttribute("Backup", backup), new XAttribute("State", "pending"), new XAttribute("Version", AppInfo.Version),
             new XAttribute("PrimaryProxy", (string)m.Attribute("PrimaryProxy") ?? host), new XAttribute("Payload", (string)m.Attribute("Payload")),
             new XAttribute("InstalledAt", DateTime.UtcNow.ToString("o")));
-        foreach (string name in new[] { "Host", "SystemHash", "Architecture", "Placement", "Startup", "OriginalMode" })
+        foreach (string name in new[] { "Host", "SystemHash", "Architecture", "Placement", "Folder", "Startup", "OriginalMode" })
             if (m.Attribute(name) != null) xml.Add(new XAttribute(name, (string)m.Attribute(name)));
         if (m.Element("FontPreset") != null) xml.Add(m.Element("FontPreset"));
 

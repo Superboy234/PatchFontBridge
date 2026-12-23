@@ -42,7 +42,7 @@ try {
             if ($mode -eq 'delete' -and (Test-Path -LiteralPath "$patch.bak")) { throw 'Delete mode left .bak' }
             $lines = [IO.File]::ReadAllText($ini)
             if (!$lines.Contains('PickerShowOnStartup=0') -or $lines.Contains('PickerShowOnStartup=1') -or !$lines.Contains('FontNameW=Microsoft YaHei')) { throw "INI incorrectly changed:`n$lines" }
-            if ($placement -eq 'dll' -and !(Test-Path -LiteralPath (Join-Path $root 'dll\version.dll'))) { throw 'Child proxy missing' }
+            if ($placement -eq 'dll' -and !(Test-Path -Path (Join-Path $root 'dll\translation_patch_*.dll'))) { throw 'Patch copy missing in the subfolder' }
             if ((Get-Sha $fontTarget) -ne (Get-Sha (Join-Path $package 'winmm.dll'))) { throw 'Wrong font DLL installed' }
             Assert-Success $exe @('--expect-font') "$arch ${scenario}: integrated runtime failed"
 
@@ -57,16 +57,17 @@ try {
             foreach ($pair in @(@($patch, $patchHash), @($ini, $iniHash), @($fontTarget, $fontHash))) {
                 if ((Get-Sha $pair[0]) -ne $pair[1]) { throw "Restore bytes differ: $(Split-Path $pair[0] -Leaf)" }
             }
-            if (Test-Path -LiteralPath (Join-Path $root 'version.dll')) { throw 'Root bridge not removed' }
+            if (Test-Path -LiteralPath (Join-Path $root 'version.dll')) { throw 'Proxy not removed' }
             if (Test-Path -LiteralPath "$patch.bak") { throw '.bak not removed on restore' }
-            if ($placement -eq 'dll' -and (Test-Path -LiteralPath (Join-Path $root 'dll\version.dll'))) { throw 'Child proxy not removed' }
+            if ($placement -eq 'dll' -and (Test-Path -LiteralPath (Join-Path $root 'dll'))) { throw 'Subfolder not removed' }
             Remove-Item -LiteralPath $fontTarget
-            "PASS $arch ${scenario}: font, config, bridge, original DLL, rollback"
+            "PASS $arch ${scenario}: font, config, proxy, original DLL, rollback"
         }
 
         if ($arch -eq 'x86') {
-            foreach ($relative in @('winmm.dll', 'dll\version.dll')) {
+            foreach ($relative in @('winmm.dll', 'version.dll', 'dll\winmm.dll')) {
                 $raw = Join-Path $root $relative
+                New-Item -ItemType Directory -Force -Path (Split-Path $raw) | Out-Null
                 Copy-Item -LiteralPath $patch -Destination $raw -Force
                 $rawHash = Get-Sha $raw
                 $output = Join-Path $testRoot ('collision-' + [Guid]::NewGuid().ToString('N'))

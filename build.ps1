@@ -89,8 +89,6 @@ try {
     [Array]::Sort($sources, [StringComparer]::Ordinal)
 
     $options = @('/nologo', '/platform:anycpu', '/optimize+', '/codepage:65001', '/warn:4', '/warnaserror+')
-    # Fields of src\Contracts.cs that no module assigns yet stay warnings. Remove once all of them are used.
-    $options += '/warnaserror-:649'
     $options += @('System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Xml.Linq.dll') | ForEach-Object { "/reference:$_" }
     $options += @('/win32manifest:src\app.manifest', '/win32icon:assets\WinmmProxyMaker.ico')
     $options += $resources | ForEach-Object { "/resource:$_" }
