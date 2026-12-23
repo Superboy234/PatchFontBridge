@@ -118,7 +118,7 @@ static class Cli {
 @"analyze <遊戲.exe> [補丁.dll] [--json]        列出可用入口、無法使用的入口與漢化補丁候選
 install <遊戲.exe> [補丁.dll] [選項]          分析、建立並安裝；已安裝時會更新
     --host <入口.dll>                         指定入口，預設用分析結果的第一個
-    --placement root|dll|patch|translation    漢化代理的位置
+    --placement root|dll|patch|translation    漢化補丁副本的位置
     --original bak|delete                     原 DLL 另存 .bak 或移除（都有還原備份）
     --startup entry|deferred|early            漢化補丁的載入時機
     --preset <設定.xml>                       套用字型與快捷鍵設定
@@ -136,7 +136,7 @@ version、help
 @"analyze <game.exe> [patch.dll] [--json]       List usable hosts, unusable hosts and likely patches
 install <game.exe> [patch.dll] [options]      Analyze, build and install; updates an existing installation
     --host <host.dll>                         Host DLL; the first one from the analysis by default
-    --placement root|dll|patch|translation    Where the patch proxy goes
+    --placement root|dll|patch|translation    Where the copy of the patch goes
     --original bak|delete                     Keep the original DLL as .bak or remove it (both can be restored)
     --startup entry|deferred|early            When the patch is loaded
     --preset <preset.xml>                     Font and hotkey settings
