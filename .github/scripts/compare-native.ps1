@@ -10,13 +10,14 @@ $ResultDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPath
 $committed = Join-Path $ResultDirectory "$Kind-committed"
 $rebuilt = Join-Path $ResultDirectory "$Kind-rebuilt"
 
-# The per-host proxies of 1.4 copy the export table of the Windows they are built on, so another image legitimately
-# gives other exports. The generic templates that replace them must not differ.
-$strict = $true
 if ($Kind -eq 'proxies') {
-    $files = @('x86', 'x64') | ForEach-Object { Get-ChildItem -LiteralPath "prebuilt\$_" -Filter '*.dll' }
     $script = 'tools\build-templates.ps1'
-    if (!(Test-Path -LiteralPath $script)) { $script = 'tools\prepare-proxies.ps1'; $strict = $false }
+    if (!(Test-Path -LiteralPath $script)) {
+        # The per-host proxies of 1.4 copy the export table of the Windows they are built on: not comparable.
+        Write-Host $(if ($env:GITHUB_ACTIONS) { "::notice::$script does not exist yet; proxies were not rebuilt." } else { "SKIP $script does not exist yet" })
+        exit 0
+    }
+    $files = @('x86', 'x64') | ForEach-Object { Get-ChildItem -LiteralPath "prebuilt\$_" -Filter '*.dll' }
 } else {
     $files = @('SimpleFontHook\x32\winmm.dll', 'SimpleFontHook\x64\winmm.dll') | ForEach-Object { Get-Item -LiteralPath $_ }
     $script = 'build-font-hooks.ps1'
@@ -26,11 +27,6 @@ foreach ($name in $names) {
     New-Item -ItemType Directory -Force -Path (Split-Path (Join-Path $committed $name) -Parent) | Out-Null
     Copy-Item -LiteralPath $name -Destination (Join-Path $committed $name)
     Remove-Item -LiteralPath $name
-}
-if ($script -eq 'tools\prepare-proxies.ps1') {
-    # The old script runs the built tool, which embeds the proxies.
-    foreach ($name in $names) { Copy-Item -LiteralPath (Join-Path $committed $name) -Destination $name }
-    if (!(Test-Path -LiteralPath 'PatchFontBridge.Cli.exe')) { & (Join-Path $root 'build.ps1') }
 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Write-Host "Running $script"
@@ -73,7 +69,6 @@ if ($env:GITHUB_STEP_SUMMARY) {
     $lines += @('') + @($problems | ForEach-Object { "- $_" })
     [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($lines -join "`n") + "`n`n")
 }
-$level = if ($strict) { 'error' } else { 'warning' }
-foreach ($problem in $problems) { Write-Host $(if ($env:GITHUB_ACTIONS) { "::${level}::$problem" } else { "${level}: $problem" }) }
-if ($problems -and $strict) { exit 1 }
+foreach ($problem in $problems) { Write-Host $(if ($env:GITHUB_ACTIONS) { "::error::$problem" } else { "FAIL $problem" }) }
+if ($problems) { exit 1 }
 exit 0
