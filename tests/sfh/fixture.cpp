@@ -75,7 +75,7 @@ static int TestExports(const std::wstring& ourPath) {
     }
     for (WORD number : expected.unnamed)
         if (!GetProcAddress(ours, MAKEINTRESOURCEA(number))) { printf("missing_ordinal=%u\n", number); ++missing; }
-    printf("system=%u ours=%u\n", (unsigned)(expected.names.size() + expected.unnamed.size()),
+    printf("system=%u\nours=%u\n", (unsigned)(expected.names.size() + expected.unnamed.size()),
         (unsigned)(actual.names.size() + actual.unnamed.size()));
     printf("missing=%d\nordinal_mismatch=%d\nunresolved=%d\n", missing, ordinal, unresolved);
 
