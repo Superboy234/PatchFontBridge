@@ -91,7 +91,7 @@ sealed class ActionButton : Button {
         }
         TextRenderer.DrawText(g, Text, Font, content, text,
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
-            (glyph == Glyph.None ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
+            (glyph == Glyph.None && !Flush ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
 
         if (Focused && ShowFocusCues) DrawFocus(g, bounds, filled);
     }

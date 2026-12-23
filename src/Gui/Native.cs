@@ -87,6 +87,8 @@ static class Native {
     [DllImport("gdi32.dll")] public static extern int SetTextCharacterExtra(IntPtr dc, int extra);
     [DllImport("gdi32.dll")] public static extern int SetBkMode(IntPtr dc, int mode);
     [DllImport("gdi32.dll")] public static extern int SetTextColor(IntPtr dc, int color);
+    [DllImport("gdi32.dll")] public static extern int SetBkColor(IntPtr dc, int color);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateSolidBrush(int color);
     [DllImport("gdi32.dll")] public static extern int IntersectClipRect(IntPtr dc, int left, int top, int right, int bottom);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern bool TextOutW(IntPtr dc, int x, int y, string text, int length);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextExtentPoint32W(IntPtr dc, string text, int length, out Size size);

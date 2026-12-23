@@ -109,7 +109,7 @@ sealed class NumberBox : NumericUpDown {
 sealed class FlatCombo : ComboBox {
     readonly UiContext ui;
     readonly int height;
-    IntPtr editFont;
+    IntPtr editFont, editBrush;
 
     public FlatCombo(UiContext ui, bool editable) {
         this.ui = ui;
@@ -146,7 +146,27 @@ sealed class FlatCombo : ComboBox {
         PlaceEdit();
     }
 
-    protected override void OnHandleDestroyed(EventArgs e) { base.OnHandleDestroyed(e); FreeEditFont(); }
+    protected override void OnHandleDestroyed(EventArgs e) {
+        base.OnHandleDestroyed(e);
+        FreeEditFont();
+        if (editBrush != IntPtr.Zero) Native.DeleteObject(editBrush);
+        editBrush = IntPtr.Zero;
+    }
+
+    // Windows Forms returns no brush for a user-painted combo box, which leaves the edit field without a background.
+    protected override void WndProc(ref Message m) {
+        const int ColorEdit = 0x133, ColorListBox = 0x134, WindowPosChanged = 0x47;
+        if (m.Msg != ColorEdit && m.Msg != ColorListBox) {
+            base.WndProc(ref m);
+            if (m.Msg == WindowPosChanged) Deselect();
+            return;
+        }
+        if (editBrush == IntPtr.Zero) editBrush = Native.CreateSolidBrush(ColorTranslator.ToWin32(ui.Theme.Input));
+        Native.SetTextColor(m.WParam, ColorTranslator.ToWin32(ui.Theme.Text));
+        Native.SetBkColor(m.WParam, ColorTranslator.ToWin32(ui.Theme.Input));
+        m.Result = editBrush;
+    }
+
     protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); PlaceEdit(); }
 
     /// <summary>The font name is drawn by us while disabled: Windows would show the edit field in its own light colours.</summary>
@@ -164,8 +184,12 @@ sealed class FlatCombo : ComboBox {
         if (edit == IntPtr.Zero) return;
         int line = ui.Measure("Ag字", Font).Height;
         Native.Place(edit, new Rectangle(ui.S(8), (Height - line) / 2, Math.Max(1, Width - ui.S(8) - ArrowWidth), line), Enabled);
-        // Setting the text selects all of it, which stays visible without the focus.
-        if (Enabled && !ContainsFocus) SelectionLength = 0;
+        Deselect();
+    }
+
+    /// <summary>Windows selects the whole text when it is set and when the field is resized, which would stay visible without the focus.</summary>
+    void Deselect() {
+        if (IsHandleCreated && ShowsEdit && !ContainsFocus && SelectionLength > 0) SelectionLength = 0;
     }
 
     protected override void OnPaint(PaintEventArgs e) {
@@ -197,10 +221,11 @@ sealed class FlatCombo : ComboBox {
     protected override void OnLeave(EventArgs e) { base.OnLeave(e); Invalidate(); }
     protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); PlaceEdit(); Invalidate(); }
-    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Deselect(); Invalidate(); }
 
     protected override void OnSelectedIndexChanged(EventArgs e) {
         base.OnSelectedIndexChanged(e);
+        Deselect();
         Invalidate();
         if (DropDownStyle == ComboBoxStyle.DropDownList) ui.Tips.SetToolTip(this, Text);
     }

@@ -156,7 +156,7 @@ sealed class FontPage : Page {
             case PresetOrigin.User:
                 return new BannerContent(Tone.Info, L.T("你編輯的設定，還沒寫入任何檔案", "Your edited settings, not written to any file yet"), s.Install.Installed ? L.T("按「套用到這個遊戲」寫入。", "Choose “Apply to this game” to write them.") : L.T("安裝時會一起寫入。換到其他還沒安裝的遊戲時也會保留。", "They are written during the installation, and kept when you switch to another game that is not installed yet."));
             default:
-                return new BannerContent(Tone.Info, L.T("預設值", "Default settings"), L.T("不修改也可以直接安裝。", "You can install without changing anything here."));
+                return new BannerContent(Tone.Info, L.T("預設值", "Default settings"), s.Install.Installed ? L.T("這個遊戲沒有自己的字型設定。按「套用到這個遊戲」就會寫入下面的設定。", "This game has no font settings of its own. “Apply to this game” writes the settings below.") : L.T("不修改也可以直接安裝。", "You can install without changing anything here."));
         }
     }
 

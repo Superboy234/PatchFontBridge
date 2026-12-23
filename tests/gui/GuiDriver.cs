@@ -54,6 +54,10 @@ static class GuiDriver {
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Fail("unhandled: " + e.Exception); };
+        // The tool only shows the message of a failed operation; where it came from is needed here.
+        AppDomain.CurrentDomain.FirstChanceException += delegate(object s, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e) {
+            if (e.Exception is NullReferenceException) Console.WriteLine("note  NullReferenceException" + new System.Diagnostics.StackTrace(1));
+        };
         var start = new System.Windows.Forms.Timer { Interval = 10 };
         // The checks run inside a real message loop, as the tool does, so awaits come back to this thread.
         start.Tick += delegate {
@@ -686,6 +690,29 @@ static class GuiDriver {
         int gdiNow = Objects(0), userNow = Objects(1);
         Check(gdiNow - gdi < 30 && userNow - user < 30, "30 rebuilds: GDI objects " + gdi + " to " + gdiNow + ", window handles " + user + " to " + userNow);
 
+        Title("The font name field uses the colours of the theme");
+        foreach (bool dark in new[] { true, false }) foreach (bool replace in new[] { true, false }) {
+            Configure(form, dark, false, false);
+            object preset = New("FontPreset");
+            Set(preset, "OverrideFont", replace); Set(preset, "Face", replace ? "Segoe UI" : "Microsoft JhengHei");
+            Call(form, "EditPreset", preset);
+            SelectPage(form, 1);
+            Application.DoEvents();
+            var face = (ComboBox)Find(form, "face");
+            int input = ((Color)Get(form, "ui.Theme.Input")).ToArgb(), highlight = SystemColors.Highlight.ToArgb(), wrong = 0;
+            Rectangle inside = Rectangle.Inflate(form.RectangleToClient(face.RectangleToScreen(face.ClientRectangle)), -8, -8);
+            using (Bitmap picture = Draw(form)) {
+                // The right half is empty: the names are short.
+                for (int y = inside.Top; y < inside.Bottom; y++) for (int x = inside.Left; x < inside.Right - 40; x++) {
+                    int pixel = picture.GetPixel(x, y).ToArgb();
+                    if (pixel == highlight || x > inside.Left + inside.Width / 2 && pixel != input) wrong++;
+                }
+            }
+            Render(form, "font-name-" + (dark ? "dark" : "light") + (replace ? "" : "-disabled"));
+            Check(wrong == 0 && face.Enabled == replace, (dark ? "dark" : "light") + (replace ? ", editable" : ", disabled") + ": background without gaps or selection" + (wrong == 0 ? "" : ", " + wrong + " wrong pixels, " + face.SelectionLength + " characters selected, focus " + face.ContainsFocus));
+        }
+        Configure(form, true, false, false);
+
         Title("Painting at size zero");
         Control preview = Walk(form).Concat(((IList)Get(form, "viewPanels")).Cast<Control>().SelectMany(p => All(p))).First(c => c.GetType().Name == "FontPreview");
         using (var bitmap = new Bitmap(10, 10)) using (Graphics g = Graphics.FromImage(bitmap)) {
@@ -807,7 +834,7 @@ static class GuiDriver {
             foreach (bool english in new[] { false, true })
                 foreach (bool dark in new[] { true, false }) {
                     Configure(form, dark, english, false);
-                    SetDpi(form, dpi, 980, 740);
+                    SetDpi(form, dpi, 980, 800);
                     string suffix = (dark ? "dark" : "light") + "-" + (english ? "en" : "zh") + "-" + dpi;
                     var problems = new List<string>();
                     // Both themes share one layout, so the light one only shows the main states.
@@ -846,7 +873,7 @@ static class GuiDriver {
         Title("High Contrast colours");
         foreach (bool english in new[] { false, true }) {
             Configure(form, true, english, true);
-            SetDpi(form, 96, 980, 740);
+            SetDpi(form, 96, 980, 800);
             Show(form, "Ready");
             SelectPage(form, 0);
             Render(form, "install-ready-highcontrast-" + (english ? "en" : "zh")); pictures++;
@@ -917,7 +944,7 @@ static class GuiDriver {
             string suffix = english ? "-en" : "";
             foreach (bool dark in new[] { true, false }) {
                 Configure(form, dark, english, false);
-                SetDpi(form, 96, 980, 740);
+                SetDpi(form, 96, 980, 800);
                 ((StringBuilder)Get(form, "logText")).Length = 0;
                 ((StringBuilder)Get(form, "logText")).Append(english ? "20:15:04  Analyzed: game.exe, 64-bit, usable entry DLLs: 1" : "20:15:04  分析完成：game.exe，64 位元，可用入口 1 個");
                 Call(form, "Rebuild");
