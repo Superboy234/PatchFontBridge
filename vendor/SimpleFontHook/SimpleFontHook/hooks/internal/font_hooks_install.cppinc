@@ -189,6 +189,7 @@ static void AttachHooksByCategory() {
 void Install(HMODULE hModule) {
     g_hModule = hModule;
     Utils::LoadConfig(hModule);
+    Utils::Trace("[PickerPreference] vk=%u modifiers=%u require_game_window=%d", Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, Config::PickerRequireGameWindow ? 1 : 0);
     Utils::Trace("[TRACE] process attach module=%p exe pid=%lu", hModule, GetCurrentProcessId());
     KrkrPatchMapPrerenderedFontName();
     EntisCompat::Prepare();
@@ -200,7 +201,12 @@ void Install(HMODULE hModule) {
     BgiCompat::InstallInOpenDetourTransaction();
     Unity::InstallInOpenDetourTransaction();
     UnityMono::InstallInOpenDetourTransaction();
-    DetourTransactionCommit();
+    PVOID* failedHook = nullptr;
+    LONG hookCommitResult = DetourTransactionCommitEx(&failedHook);
+    Utils::Trace("[HookHealth] transaction_result=%ld failed_pointer=%p pid=%lu", hookCommitResult, failedHook, GetCurrentProcessId());
+    if (hookCommitResult != NO_ERROR) {
+        Utils::Trace("[HookHealth] Font hooks were not committed; picker availability does not imply replacement is active.");
+    }
     TopCatCompat::Install();
     Yuris::Start();
     Unity::StartApplyThread();

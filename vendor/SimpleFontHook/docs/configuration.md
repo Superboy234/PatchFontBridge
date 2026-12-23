@@ -207,3 +207,10 @@ DebugPickerThreadLogLimit=32
 
 逐项验证时保存 `FontHook.ini`、`FontHook.trace.log` 和进程内版本号；完整的样本固定与
 证据字段见 [功能证据与复刻流程](reproduction.md)。
+
+## WinmmProxyMaker 快捷键扩展
+PickerHotkeyVK 指定虚拟键（1–255），PickerHotkeyModifiers 为 Alt=1、Ctrl=2、Shift=4、Win=8 的组合。默认 Insert；保存配置时保留这两个字段。启动时先尝试自定义键，注册失败时使用 Insert/Pause/Scroll Lock 回退；修改后重启游戏生效。
+
+PickerRequireGameWindow=1：选择器等待本进程游戏窗口，字体钩子安装时机保持不变。FontPreset OverrideFont 默认关闭；快捷键配置不自动修改字体、字集或代码页。
+
+WinmmProxyMaker 1.3.1：FontNameW 可省略；读取配置不会提前返回，快捷键与启动显示配置仍然生效。启动隐藏不依赖全局热键注册成功。

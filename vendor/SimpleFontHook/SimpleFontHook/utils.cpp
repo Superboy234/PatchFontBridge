@@ -27,6 +27,9 @@ namespace Config {
     bool EnableCodepageRedirect = false;
     bool EnableTextSubstitution = false;
     bool PickerShowOnStartup = true;
+    bool PickerRequireGameWindow = false;
+    UINT PickerHotkeyVK = VK_INSERT;
+    UINT PickerHotkeyModifiers = 0;
     int TextSubstitutionMode = TextSubstitutionModeJapaneseTraditional;
     UINT TextSubstitutionCodepage = 932;
     UINT YurisAtlasCodepage = 0;
@@ -853,6 +856,9 @@ namespace Utils {
         AppendIniUnsigned(out, "CodepageRedirectTo", Config::CodepageRedirectTo);
         AppendIniBool(out, "EnableTextSubstitution", Config::EnableTextSubstitution);
         AppendIniBool(out, "PickerShowOnStartup", Config::PickerShowOnStartup);
+        AppendIniBool(out, "PickerRequireGameWindow", Config::PickerRequireGameWindow);
+        AppendIniInt(out, "PickerHotkeyVK", (int)Config::PickerHotkeyVK);
+        AppendIniInt(out, "PickerHotkeyModifiers", (int)Config::PickerHotkeyModifiers);
         AppendIniInt(out, "TextSubstitutionMode", Config::TextSubstitutionMode);
         AppendIniUnsigned(out, "TextSubstitutionCodepage", Config::TextSubstitutionCodepage);
         AppendIniUnsigned(out, "SpoofFromCharset", Config::SpoofFromCharset);
@@ -1011,6 +1017,10 @@ namespace Utils {
             ReadIniInt(kv, "ToCodePage", CP_UTF8));
         Config::EnableTextSubstitution = ReadIniInt(kv, "EnableTextSubstitution", 0) != 0;
         Config::PickerShowOnStartup = ReadIniInt(kv, "PickerShowOnStartup", 1) != 0;
+        Config::PickerRequireGameWindow = ReadIniInt(kv, "PickerRequireGameWindow", 0) != 0;
+        Config::PickerHotkeyVK = (UINT)ReadIniInt(kv, "PickerHotkeyVK", VK_INSERT);
+        if (!Config::PickerHotkeyVK || Config::PickerHotkeyVK > 255) Config::PickerHotkeyVK = VK_INSERT;
+        Config::PickerHotkeyModifiers = (UINT)ReadIniInt(kv, "PickerHotkeyModifiers", 0) & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
         Config::TextSubstitutionMode = ReadIniInt(kv, "TextSubstitutionMode", Config::TextSubstitutionModeJapaneseTraditional);
         if (Config::TextSubstitutionMode < Config::TextSubstitutionModeJapaneseTraditional ||
             Config::TextSubstitutionMode > Config::TextSubstitutionModeSimplifiedToTraditional) {

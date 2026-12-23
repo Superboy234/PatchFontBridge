@@ -34,9 +34,37 @@ static bool IsPickerThread() {
             GetCurrentThreadId() == HookWorkerThreadId(&g_pickerThread));
 }
 
+static BOOL CALLBACK FindPickerGameWindow(HWND window, LPARAM result) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(window)) return TRUE;
+    wchar_t name[128] = {};
+    GetClassNameW(window, name, 128);
+    if (wcscmp(name, L"FontPickerOverlay") == 0 || wcscmp(name, L"#32770") == 0 ||
+        wcscmp(name, L"ConsoleWindowClass") == 0) return TRUE;
+    RECT client = {};
+    if (!GetClientRect(window, &client) || client.right - client.left < 240 ||
+        client.bottom - client.top < 120) return TRUE;
+    *reinterpret_cast<HWND*>(result) = window;
+    return FALSE;
+}
+
 static unsigned __stdcall FontPickerThread(void* param) {
     if (Utils::IsShuttingDown()) return 0;
     InterlockedExchange(&g_pickerThread.threadId, (LONG)GetCurrentThreadId());
+    if (Config::PickerRequireGameWindow) {
+        Utils::Trace("[PickerRouting] waiting for game window pid=%lu", GetCurrentProcessId());
+        while (!Utils::IsShuttingDown()) {
+            HWND gameWindow = nullptr;
+            EnumWindows(FindPickerGameWindow, reinterpret_cast<LPARAM>(&gameWindow));
+            if (gameWindow) {
+                Utils::Trace("[PickerRouting] game window found pid=%lu hwnd=%p", GetCurrentProcessId(), gameWindow);
+                break;
+            }
+            Sleep(200);
+        }
+        if (Utils::IsShuttingDown()) return 0;
+    }
     FontPicker::Init((HMODULE)param);
     return 0;
 }

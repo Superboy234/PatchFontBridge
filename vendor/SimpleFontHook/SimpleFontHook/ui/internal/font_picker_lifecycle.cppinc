@@ -17,9 +17,15 @@ static void CreatePickerWindow() {
     // window procedure and DWM policy suppress all native frame rendering.
     DWORD pickerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
         WS_THICKFRAME | WS_MINIMIZEBOX;
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    const wchar_t* exeName = wcsrchr(exePath, L'\\');
+    exeName = exeName ? exeName + 1 : exePath;
+    wchar_t pickerTitle[MAX_PATH + 80] = {};
+    swprintf_s(pickerTitle, L"SimpleFontHook - %s [PID %lu]", exeName, GetCurrentProcessId());
     g_hWnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_LAYERED,
-        WND_CLASS, L"Font Selection Assistant", pickerStyle,
+        WND_CLASS, pickerTitle, pickerStyle,
         (screenW - WINDOW_WIDTH) / 2, (screenH - WINDOW_HEIGHT) / 2,
         WINDOW_WIDTH, WINDOW_HEIGHT,
         NULL, NULL, g_hModule, NULL);
@@ -81,7 +87,29 @@ static void CreatePickerWindow() {
     };
     g_toggleHotkeyRegistered = false;
     wcscpy_s(g_toggleHotkeyDisplayName, L"未注册");
+    // Honor the preset; fallback keys remain available if another process owns it.
+    wchar_t configuredName[64] = L"";
+    if (Config::PickerHotkeyModifiers & MOD_CONTROL) wcscat_s(configuredName, L"Ctrl+");
+    if (Config::PickerHotkeyModifiers & MOD_ALT) wcscat_s(configuredName, L"Alt+");
+    if (Config::PickerHotkeyModifiers & MOD_SHIFT) wcscat_s(configuredName, L"Shift+");
+    if (Config::PickerHotkeyModifiers & MOD_WIN) wcscat_s(configuredName, L"Win+");
+    wchar_t keyName[32] = L"";
+    LONG scan = (LONG)(MapVirtualKeyW(Config::PickerHotkeyVK, MAPVK_VK_TO_VSC) << 16);
+    if (Config::PickerHotkeyVK == VK_INSERT || Config::PickerHotkeyVK == VK_SCROLL) scan |= 1 << 24;
+    if (!GetKeyNameTextW(scan, keyName, 32)) swprintf_s(keyName, L"VK %u", Config::PickerHotkeyVK);
+    wcscat_s(configuredName, keyName);
+    if (RegisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_INSERT,
+        MOD_NOREPEAT | Config::PickerHotkeyModifiers, Config::PickerHotkeyVK)) {
+        g_toggleHotkeyRegistered = true;
+        wcscpy_s(g_toggleHotkeyDisplayName, configuredName);
+        Utils::Trace("[Picker] Registered configured hotkey vk=%u modifiers=%u",
+            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers);
+    } else {
+        Utils::Trace("[Picker] Configured hotkey failed vk=%u modifiers=%u err=%lu",
+            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, GetLastError());
+    }
     for (const HotKeyCandidate& hotkey : hotkeys) {
+        if (g_toggleHotkeyRegistered) break;
         if (RegisterHotKey(g_hWnd, hotkey.id, hotkey.modifiers, hotkey.vk)) {
             g_toggleHotkeyRegistered = true;
             wcscpy_s(g_toggleHotkeyDisplayName, hotkey.displayName);
@@ -218,7 +246,9 @@ void Init(HMODULE hModule) {
         ApplyRestoredConfigToGame();
     }
 
-    if (hasSavedConfig && !Config::PickerShowOnStartup && g_toggleHotkeyRegistered) {
+    // Startup visibility is independent of saved font and global hotkey
+    // availability. Launcher instances must not pop up as a fallback.
+    if (!Config::PickerShowOnStartup) {
         ShowWindow(g_hWnd, SW_HIDE);
         g_visible = false;
     } else {

@@ -30,6 +30,9 @@ namespace Config {
     extern bool EnableCodepageRedirect;
     extern bool EnableTextSubstitution;
     extern bool PickerShowOnStartup;
+    extern bool PickerRequireGameWindow;
+    extern UINT PickerHotkeyVK;
+    extern UINT PickerHotkeyModifiers;
     extern int TextSubstitutionMode;
     extern UINT TextSubstitutionCodepage;
     extern UINT YurisAtlasCodepage;

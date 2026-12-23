@@ -243,7 +243,7 @@ static bool ReadFontDataByFace(const std::wstring& face, BYTE preferredCharset, 
         lf.lfCharSet = charsets[i];
         wcsncpy_s(lf.lfFaceName, face.c_str(), LF_FACESIZE - 1);
 
-        HFONT hFont = CreateFontIndirectW(&lf);
+        HFONT hFont = FontHooks::CreateProbeFont(&lf);
         if (!hFont) {
             Utils::EndWatchdogStage("createfont-failed");
             continue;
@@ -452,7 +452,7 @@ static void SetAppliedFontForHook(const std::wstring& face) {
     } else {
         LOGFONTW lf = {};
         wcsncpy_s(lf.lfFaceName, face.c_str(), LF_FACESIZE - 1);
-        HFONT hFont = CreateFontIndirectW(&lf);
+        HFONT hFont = FontHooks::CreateProbeFont(&lf);
         if (hFont) {
             ansiName = Utils::GetFontEnglishName(hFont);
             DeleteObject(hFont);
@@ -746,7 +746,7 @@ static void ApplySelectedFont() {
         // Use English face name for ANSI hooks if possible to avoid encoding issues with Chinese names.
         LOGFONTW lf = { 0 };
         wcscpy_s(lf.lfFaceName, name.c_str());
-        HFONT hFont = CreateFontIndirectW(&lf);
+        HFONT hFont = FontHooks::CreateProbeFont(&lf);
         if (hFont) {
             ansiName = Utils::GetFontEnglishName(hFont);
             if (!ansiName.empty()) {

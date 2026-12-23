@@ -97,3 +97,9 @@
 | 关闭窗口 | `Shutdown` 发布退出消息 | UI 线程退出，不等待引擎工作线程 |
 
 完整输入固定和结果判定见 [功能证据与复刻流程](../../docs/reproduction.md)。
+
+WinmmProxyMaker 版本支持 PickerHotkeyVK/PickerHotkeyModifiers，首选用户配置的快捷键，失败时使用原有回退键。
+
+WinmmProxyMaker 1.3：PickerRequireGameWindow=1 时等待本进程真实可见应用窗口再建立选择器，避免启动器占用快捷键。选择器标题显示进程名与 PID；候选字体探测通过原始 CreateFontIndirectExW，避免汉化补丁强制字体污染 ANSI 名称解析。
+
+WinmmProxyMaker 1.3.1：缺少 FontNameW 的选择器配置仍然有效。PickerShowOnStartup=0 始终保持启动隐藏，不因热键注册失败自动显示窗口。

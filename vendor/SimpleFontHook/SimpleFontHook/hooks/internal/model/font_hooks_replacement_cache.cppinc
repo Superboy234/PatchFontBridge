@@ -183,7 +183,9 @@ static HFONT GetOrCreateReplacementFont(HFONT originalFont, const LOGFONTW& sour
         return cached;
     }
 
-    HFONT replacementFont = orgCreateFontIndirectW(&replacementLogfont);
+    HFONT replacementFont = Config::EnableFontHook && Config::EnableFaceNameReplace
+        ? FontHooks::CreateProbeFont(&replacementLogfont)
+        : orgCreateFontIndirectW(&replacementLogfont);
     DWORD createErr = GetLastError();
     if (Config::EnableDebugLog) {
         DebugTraceLogFontW("source", sourceLogfont);
