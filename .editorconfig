@@ -1,0 +1,32 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Windows PowerShell 5.1 reads a script without a BOM in the system code page.
+# Keep scripts ASCII only, or save them with a BOM; tests/repo/verify-scripts.ps1 checks this.
+[*.ps1]
+charset = utf-8-bom
+
+# cmd.exe reads batch files in the OEM code page: ASCII only.
+[*.{cmd,bat}]
+charset = latin1
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{yml,json,xml,config,manifest}]
+indent_size = 2
+
+[vendor/**]
+charset = unset
+end_of_line = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
