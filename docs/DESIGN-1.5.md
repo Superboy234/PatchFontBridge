@@ -17,7 +17,10 @@
 | `src/Pe.cs` | PE 讀取：架構、靜態與延遲匯入、匯出 |
 | `src/ProxyBuilder.cs`、`src/native/` | 由通用範本產生代理，寫出安裝套件 |
 | `src/Analysis.cs` | 找出可用入口、跳過原因、漢化補丁候選 |
-| `src/Integration.cs`、`src/LegacyInstall.cs` | 安裝、更新、還原、載入狀態 |
+| `src/Integration.cs` | 安裝、更新、還原、載入狀態 |
+| `src/Installation.cs`、`src/LegacyInstall.cs` | `install.xml` 的讀寫、路徑驗證與舊格式轉換 |
+| `src/FileOps.cs` | 可重試的檔案操作、原子寫入、路徑範圍檢查 |
+| `src/ProcessCheck.cs` | 檢查遊戲資料夾內是否有程式執行中 |
 | `src/Profiles.cs` | 字型與快捷鍵設定、偏好 |
 | `src/Cli.cs` | 命令列 |
 | `src/Gui/` | Windows Forms 介面 |
