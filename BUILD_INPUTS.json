@@ -2,7 +2,7 @@
   "version": "1.5.0",
   "date": "2026-12-23",
   "system": "Microsoft Windows NT 10.0.26300.0",
-  "sfhSource": "vendor/SimpleFontHook: local modified snapshot, upstream commit unknown",
+  "sfhSource": "vendor/SimpleFontHook: upstream db1d4247d1fb310ccb6e0a96de18dab7e9251ed7 (2.9) plus patches/, built by build-font-hooks.ps1",
   "templateSource": "src/native, built by tools/build-templates.ps1",
   "templateToolset": "14.51.36231",
   "binaries": [
