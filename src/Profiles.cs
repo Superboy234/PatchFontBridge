@@ -278,11 +278,15 @@ sealed class Preferences {
         return Trimmed(remembered.Concat(games.Where(g => !forgotten.Contains(g, StringComparer.OrdinalIgnoreCase))));
     }
 
-    /// <summary>False when neither location is writable.</summary>
-    public bool Save() {
-        // Another window or the command line may have saved since this copy was read, so only the changes made here go on top.
+    /// <summary>Takes over the games that another window or the command line saved meanwhile. The changes made here stay on top.</summary>
+    public void Refresh() {
         XElement saved = Saved().FirstOrDefault();
         if (saved != null) Games = Changed(GamesIn(saved));
+    }
+
+    /// <summary>False when neither location is writable.</summary>
+    public bool Save() {
+        Refresh();
         var document = new XDocument(new XElement("Preferences", new XAttribute("Dark", Dark), new XAttribute("Mini", Mini), new XAttribute("Maximized", Maximized),
             new XAttribute("Language", Language), new XAttribute("WindowX", Window.X), new XAttribute("WindowY", Window.Y),
             new XAttribute("WindowWidth", Window.Width), new XAttribute("WindowHeight", Window.Height), Trimmed(Games).Select(g => new XElement("Game", g))));

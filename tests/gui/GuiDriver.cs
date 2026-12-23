@@ -489,6 +489,12 @@ static class GuiDriver {
         Same(3, list.Items.Count, "three analyzed games are listed");
         list.SelectedIndex = list.Items.Cast<object>().ToList().FindIndex(i => (string)Get(i, "Path") == gameA);
         Check(Until(() => Settled(form), 60) && PatchBox(form) == patchA, "one click switches back to A with A's patch");
+        object window = CallStatic("Preferences", "Load");
+        Call(window, "Forget", gameB); Call(window, "Save");
+        Choose(form, gameB);
+        ((Button)Find(form, "theme")).PerformClick();
+        Check(SavedGames().Contains(gameB), "a game that another window removed is saved again when it is opened here");
+        Choose(form, gameA);
 
         Title("Window: language, theme and mini mode keep the state");
         Choose(form, gameC);

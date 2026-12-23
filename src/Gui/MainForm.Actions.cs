@@ -72,6 +72,8 @@ sealed partial class MainForm {
 
     void Remember(string path) {
         missingGames.Remove(path);
+        // Another window may have removed it since the list was read.
+        preferences.Refresh();
         if (preferences.Games.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         preferences.Remember(path);
         preferences.Save();
