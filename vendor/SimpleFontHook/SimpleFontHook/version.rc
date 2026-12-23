@@ -1,0 +1,33 @@
+// Version information of the PatchFontBridge build of SimpleFontHook.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 2,9,0,0
+PRODUCTVERSION 2,9,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS VS_FF_SPECIALBUILD
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "SimpleFontHook by SuQiandYing, modified build by PatchFontBridge"
+            VALUE "FileDescription", "SimpleFontHook 2.9 (PatchFontBridge build)"
+            VALUE "FileVersion", "2.9.0.0"
+            VALUE "InternalName", "SimpleFontHook"
+            VALUE "LegalCopyright", "Copyright (c) 2026 SuQiandYing. MIT License."
+            VALUE "OriginalFilename", "winmm.dll"
+            VALUE "ProductName", "SimpleFontHook"
+            VALUE "ProductVersion", "2.9 (upstream db1d424)"
+            VALUE "Comments", "Font replacement hook for games. Forwards winmm calls to the Windows system DLL. https://github.com/SuQiandYing/SimpleFontHook"
+            VALUE "SpecialBuild", "Modified for PatchFontBridge"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

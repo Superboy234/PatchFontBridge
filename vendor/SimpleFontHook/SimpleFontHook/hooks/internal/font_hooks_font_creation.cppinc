@@ -6,6 +6,7 @@ HFONT CreateProbeFont(const LOGFONTW* font) {
     // Probe the requested face through the original extended entry instead.
     ENUMLOGFONTEXDVW request = {};
     request.elfEnumLogfontEx.elfLogFont = *font;
+    request.elfDesignVector.dvReserved = STAMP_DESIGNVECTOR;
     return orgCreateFontIndirectExW(&request);
 }
 }
@@ -41,7 +42,8 @@ HFONT WINAPI newCreateFontA(int nH, int nW, int nE, int nO, int nWt, DWORD fI, D
     if (Config::EnableFontHook && Config::EnableFaceNameReplace) {
         LOGFONTW replacementLogfont = MakeSourceLogFontW(
             fH, fW, nE, nO, fWt, fI, fU, fS, fCs, fOP, fCP, fQ, fPF, Config::ForcedFontNameW);
-        BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, replacementLogfont);
+        BgiCompat::NormalizeReplacementFontMetrics(
+            sourceLogfont, replacementLogfont, _ReturnAddress());
         fH = replacementLogfont.lfHeight;
         fW = replacementLogfont.lfWidth;
         hFont = FontHooks::CreateProbeFont(&replacementLogfont);
@@ -103,7 +105,11 @@ HFONT WINAPI newCreateFontIndirectA(const LOGFONTA* lplf) {
 
     LOGFONTW replacementLogfont = {};
     LogFontAToW(lf, replacementLogfont);
-    if (BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, replacementLogfont)) {
+    // Like CreateFontA: the ANSI name cannot hold every font name.
+    if (Config::EnableFontHook && Config::EnableFaceNameReplace)
+        wcscpy_s(replacementLogfont.lfFaceName, Config::ForcedFontNameW);
+    if (BgiCompat::NormalizeReplacementFontMetrics(
+        sourceLogfont, replacementLogfont, _ReturnAddress())) {
         lf.lfHeight = replacementLogfont.lfHeight;
         lf.lfWidth = replacementLogfont.lfWidth;
     }
@@ -140,7 +146,7 @@ HFONT WINAPI newCreateFontW(int nH, int nW, int nE, int nO, int nWt, DWORD fI, D
 
     LOGFONTW replacementLogfont = MakeSourceLogFontW(
         fH, fW, nE, nO, fWt, fI, fU, fS, fCs, fOP, fCP, fQ, fPF, fF);
-    BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, replacementLogfont);
+    BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, replacementLogfont, _ReturnAddress());
     fH = replacementLogfont.lfHeight;
     fW = replacementLogfont.lfWidth;
 
@@ -170,7 +176,7 @@ HFONT WINAPI newCreateFontIndirectW(const LOGFONTW* lplf) {
     if (Config::EnableFontHeightScale) lf.lfHeight = ScaleLogFontValue(lf.lfHeight, Config::FontHeightScale);
     if (Config::EnableFontWidthScale) lf.lfWidth = ScaleLogFontWidth(lf.lfWidth, lf.lfHeight);
     if (Config::EnableFontWeight && Config::FontWeight > 0) lf.lfWeight = Config::FontWeight;
-    BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, lf);
+    BgiCompat::NormalizeReplacementFontMetrics(sourceLogfont, lf, _ReturnAddress());
 
     HFONT hFont = Config::EnableFontHook && Config::EnableFaceNameReplace
         ? FontHooks::CreateProbeFont(&lf)

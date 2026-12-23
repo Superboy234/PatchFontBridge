@@ -1,3 +1,35 @@
+// Toggle hotkey.
+static bool RegisterConfiguredHotkey() {
+    if (!RegisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_CONFIGURED,
+        MOD_NOREPEAT | Config::PickerHotkeyModifiers, Config::PickerHotkeyVK)) return false;
+
+    wchar_t name[64] = L"";
+    if (Config::PickerHotkeyModifiers & MOD_CONTROL) wcscat_s(name, L"Ctrl+");
+    if (Config::PickerHotkeyModifiers & MOD_ALT) wcscat_s(name, L"Alt+");
+    if (Config::PickerHotkeyModifiers & MOD_SHIFT) wcscat_s(name, L"Shift+");
+    if (Config::PickerHotkeyModifiers & MOD_WIN) wcscat_s(name, L"Win+");
+    wchar_t keyName[32] = L"";
+    UINT scan = Config::PickerHotkeyVK == VK_PAUSE
+        ? 0x45 : MapVirtualKeyW(Config::PickerHotkeyVK, MAPVK_VK_TO_VSC_EX);
+    LONG keyData = (LONG)((scan & 0xFF) << 16);
+    if ((scan & 0xFF00) == 0xE000) keyData |= 1 << 24;
+    if (!GetKeyNameTextW(keyData, keyName, 32)) swprintf_s(keyName, L"VK %u", Config::PickerHotkeyVK);
+    wcscat_s(name, keyName);
+
+    g_configuredHotkeyActive = true;
+    g_toggleHotkeyRegistered = true;
+    wcscpy_s(g_toggleHotkeyDisplayName, name);
+    Utils::Trace("[Picker] Registered configured hotkey vk=%u modifiers=%u",
+        Config::PickerHotkeyVK, Config::PickerHotkeyModifiers);
+    return true;
+}
+
+static void UnregisterFallbackHotkeys() {
+    UnregisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_INSERT);
+    UnregisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_PAUSE);
+    UnregisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_SCROLL_LOCK);
+}
+
 // Window creation.
 static void CreatePickerWindow() {
     WNDCLASSEXW wc = { sizeof(wc) };
@@ -72,7 +104,9 @@ static void CreatePickerWindow() {
     SendMessage(g_hSearchEdit, WM_SETFONT, (WPARAM)g_editFont, TRUE);
 
     g_OldEditProc = (WNDPROC)SetWindowLongPtr(g_hSearchEdit, GWLP_WNDPROC, (LONG_PTR)EditSubclassProc);
+}
 
+static void RegisterToggleHotkey() {
     struct HotKeyCandidate {
         int id;
         UINT modifiers;
@@ -88,28 +122,10 @@ static void CreatePickerWindow() {
     g_toggleHotkeyRegistered = false;
     wcscpy_s(g_toggleHotkeyDisplayName, L"未注册");
     // Honor the preset; fallback keys remain available if another process owns it.
-    wchar_t configuredName[64] = L"";
-    if (Config::PickerHotkeyModifiers & MOD_CONTROL) wcscat_s(configuredName, L"Ctrl+");
-    if (Config::PickerHotkeyModifiers & MOD_ALT) wcscat_s(configuredName, L"Alt+");
-    if (Config::PickerHotkeyModifiers & MOD_SHIFT) wcscat_s(configuredName, L"Shift+");
-    if (Config::PickerHotkeyModifiers & MOD_WIN) wcscat_s(configuredName, L"Win+");
-    wchar_t keyName[32] = L"";
-    LONG scan = (LONG)(MapVirtualKeyW(Config::PickerHotkeyVK, MAPVK_VK_TO_VSC) << 16);
-    if (Config::PickerHotkeyVK == VK_INSERT || Config::PickerHotkeyVK == VK_SCROLL) scan |= 1 << 24;
-    if (!GetKeyNameTextW(scan, keyName, 32)) swprintf_s(keyName, L"VK %u", Config::PickerHotkeyVK);
-    wcscat_s(configuredName, keyName);
-    if (RegisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_INSERT,
-        MOD_NOREPEAT | Config::PickerHotkeyModifiers, Config::PickerHotkeyVK)) {
-        g_toggleHotkeyRegistered = true;
-        wcscpy_s(g_toggleHotkeyDisplayName, configuredName);
-        Utils::Trace("[Picker] Registered configured hotkey vk=%u modifiers=%u",
-            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers);
-    } else {
-        Utils::Trace("[Picker] Configured hotkey failed vk=%u modifiers=%u err=%lu",
-            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, GetLastError());
-    }
+    if (RegisterConfiguredHotkey()) return;
+    Utils::Trace("[Picker] Configured hotkey failed vk=%u modifiers=%u err=%lu",
+        Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, GetLastError());
     for (const HotKeyCandidate& hotkey : hotkeys) {
-        if (g_toggleHotkeyRegistered) break;
         if (RegisterHotKey(g_hWnd, hotkey.id, hotkey.modifiers, hotkey.vk)) {
             g_toggleHotkeyRegistered = true;
             wcscpy_s(g_toggleHotkeyDisplayName, hotkey.displayName);
@@ -117,6 +133,28 @@ static void CreatePickerWindow() {
             break;
         }
         Utils::Trace("[Picker] RegisterHotKey %s failed err=%lu", hotkey.name, GetLastError());
+    }
+}
+
+// With PickerRequireGameWindow, own the hotkey only while this process shows a
+// game window. A launcher that stays behind would otherwise keep the configured
+// key, and the game it started would be left with a fallback key.
+static void MaintainToggleHotkey() {
+    if (!g_visible && !FontHooks::FindGameWindow()) {
+        if (g_toggleHotkeySuspended) return;
+        g_toggleHotkeySuspended = true;
+        UnregisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_CONFIGURED);
+        UnregisterFallbackHotkeys();
+        g_configuredHotkeyActive = false;
+        g_toggleHotkeyRegistered = false;
+        Utils::Trace("[Picker] Hotkey released: no game window");
+        return;
+    }
+    if (g_toggleHotkeySuspended) {
+        g_toggleHotkeySuspended = false;
+        RegisterToggleHotkey();
+    } else if (!g_configuredHotkeyActive && RegisterConfiguredHotkey()) {
+        UnregisterFallbackHotkeys();
     }
 }
 
@@ -242,6 +280,8 @@ void Init(HMODULE hModule) {
         InterlockedExchange(&g_messageThreadId, 0);
         return;
     }
+    RegisterToggleHotkey();
+    if (Config::PickerRequireGameWindow) SetTimer(g_hWnd, PICKER_HOTKEY_TIMER_ID, 2000, NULL);
     if (hasSavedConfig) {
         ApplyRestoredConfigToGame();
     }

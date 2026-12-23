@@ -1,4 +1,4 @@
-﻿// Font enumeration and filtering.
+// Font enumeration and filtering.
 static std::unordered_map<std::wstring, size_t> g_nameToIndex;
 
 static int CALLBACK EnumFontProc(const LOGFONTW* lf, const TEXTMETRICW*, DWORD fontType, LPARAM lParam) {

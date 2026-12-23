@@ -1,0 +1,283 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PatchFontBridge <patchfontbridge@example.invalid>
+Date: Wed, 23 Dec 2026 20:23:00 +0800
+Subject: [PATCH 5/8] Truncate long log messages and limit the trace log size
+
+
+diff --git a/SimpleFontHook/hooks/internal/engines/artemis/artemis_paths.cppinc b/SimpleFontHook/hooks/internal/engines/artemis/artemis_paths.cppinc
+index f81a0eb..6415da1 100644
+--- a/SimpleFontHook/hooks/internal/engines/artemis/artemis_paths.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/artemis/artemis_paths.cppinc
+@@ -427,7 +427,7 @@ static void ArtemisTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Artemis] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/artemis_legacy/artemis_legacy_paths.cppinc b/SimpleFontHook/hooks/internal/engines/artemis_legacy/artemis_legacy_paths.cppinc
+index 9868889..062b791 100644
+--- a/SimpleFontHook/hooks/internal/engines/artemis_legacy/artemis_legacy_paths.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/artemis_legacy/artemis_legacy_paths.cppinc
+@@ -529,7 +529,7 @@ static void ArtemisLegacyTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][ArtemisLegacy] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/catsystem2/catsystem2_font.cppinc b/SimpleFontHook/hooks/internal/engines/catsystem2/catsystem2_font.cppinc
+index 17de1e4..718437a 100644
+--- a/SimpleFontHook/hooks/internal/engines/catsystem2/catsystem2_font.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/catsystem2/catsystem2_font.cppinc
+@@ -27,7 +27,7 @@ static void TraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][CatSystem2] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/dxlib/dxlib_font_cache.cppinc b/SimpleFontHook/hooks/internal/engines/dxlib/dxlib_font_cache.cppinc
+index 0d5adff..0adf085 100644
+--- a/SimpleFontHook/hooks/internal/engines/dxlib/dxlib_font_cache.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/dxlib/dxlib_font_cache.cppinc
+@@ -94,7 +94,7 @@ static void DxLibTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][DxLib] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/entis/entis_state.cppinc b/SimpleFontHook/hooks/internal/engines/entis/entis_state.cppinc
+index ef95b24..e52e100 100644
+--- a/SimpleFontHook/hooks/internal/engines/entis/entis_state.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/entis/entis_state.cppinc
+@@ -25,7 +25,7 @@ static void TraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Entis] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/escude/escude_config.cppinc b/SimpleFontHook/hooks/internal/engines/escude/escude_config.cppinc
+index 74e51b6..5bb625e 100644
+--- a/SimpleFontHook/hooks/internal/engines/escude/escude_config.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/escude/escude_config.cppinc
+@@ -18,7 +18,7 @@ static void EscudeTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Escude] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/krkr/krkr_paths.cppinc b/SimpleFontHook/hooks/internal/engines/krkr/krkr_paths.cppinc
+index 7d60d59..21b3887 100644
+--- a/SimpleFontHook/hooks/internal/engines/krkr/krkr_paths.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/krkr/krkr_paths.cppinc
+@@ -21,7 +21,7 @@ static void KrkrTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][KRKR] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/majiro/majiro_font_cache.cppinc b/SimpleFontHook/hooks/internal/engines/majiro/majiro_font_cache.cppinc
+index f7af00a..71a9b5f 100644
+--- a/SimpleFontHook/hooks/internal/engines/majiro/majiro_font_cache.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/majiro/majiro_font_cache.cppinc
+@@ -33,7 +33,7 @@ static void MajiroTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Majiro] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/mirai/mirai_font_data.cppinc b/SimpleFontHook/hooks/internal/engines/mirai/mirai_font_data.cppinc
+index 9f28a81..55842dd 100644
+--- a/SimpleFontHook/hooks/internal/engines/mirai/mirai_font_data.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/mirai/mirai_font_data.cppinc
+@@ -34,7 +34,7 @@ static void MiraiTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Mirai] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/renpy/renpy_state.cppinc b/SimpleFontHook/hooks/internal/engines/renpy/renpy_state.cppinc
+index c7ec3f8..a6dc665 100644
+--- a/SimpleFontHook/hooks/internal/engines/renpy/renpy_state.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/renpy/renpy_state.cppinc
+@@ -36,7 +36,7 @@ static void TraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][RenPy] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/softpal/softpal_default_font.cppinc b/SimpleFontHook/hooks/internal/engines/softpal/softpal_default_font.cppinc
+index d7ce1cb..ede6ae9 100644
+--- a/SimpleFontHook/hooks/internal/engines/softpal/softpal_default_font.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/softpal/softpal_default_font.cppinc
+@@ -29,7 +29,7 @@ static void SoftpalTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][SOFTPAL] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/engines/tyrano/tyrano_state.cppinc b/SimpleFontHook/hooks/internal/engines/tyrano/tyrano_state.cppinc
+index 1e4f8b6..58e272e 100644
+--- a/SimpleFontHook/hooks/internal/engines/tyrano/tyrano_state.cppinc
++++ b/SimpleFontHook/hooks/internal/engines/tyrano/tyrano_state.cppinc
+@@ -41,7 +41,7 @@ static void TyranoTraceLimited(const char* format, ...) {
+     char message[2048] = {};
+     va_list args;
+     va_start(args, format);
+-    vsprintf_s(message, format, args);
++    _vsnprintf_s(message, _TRUNCATE, format, args);
+     va_end(args);
+     Utils::Trace("[DEBUG][Tyrano] %s", message);
+ }
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_state.cppinc b/SimpleFontHook/hooks/internal/font_hooks_state.cppinc
+index 7b9ccf9..6c170cc 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_state.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_state.cppinc
+@@ -522,7 +522,7 @@ static void TraceApiHit(TraceKind kind, const char* format = NULL, ...) {
+     if (format) {
+         va_list args;
+         va_start(args, format);
+-        vsprintf_s(detail, format, args);
++        _vsnprintf_s(detail, _TRUNCATE, format, args);
+         va_end(args);
+     }
+ 
+diff --git a/SimpleFontHook/utils.cpp b/SimpleFontHook/utils.cpp
+index 555d62d..7e2f401 100644
+--- a/SimpleFontHook/utils.cpp
++++ b/SimpleFontHook/utils.cpp
+@@ -135,6 +135,7 @@ namespace Utils {
+     static char g_fontSwitchWatchFont[LF_FACESIZE * 4] = {};
+     static std::mutex g_traceFileMutex;
+     static bool g_traceSessionInitialized = false;
++    static ULONGLONG g_traceBytesWritten = 0;
+ 
+     static void GetTracePath(wchar_t* path, size_t count) {
+         if (!path || count == 0) return;
+@@ -159,10 +160,26 @@ namespace Utils {
+         return true;
+     }
+ 
++    // The log restarts with every process, but one long session must not fill the disk.
++    static ULONGLONG TraceByteLimit() {
++        return Config::EnableDebugLog ? 64ull * 1024 * 1024 : 4ull * 1024 * 1024;
++    }
++
++    static void WriteTraceLineLocked(HANDLE hFile, const char* line) {
++        DWORD written = 0;
++        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
++        g_traceBytesWritten += written;
++        if (g_traceBytesWritten >= TraceByteLimit()) {
++            static const char notice[] = "[TRACE] size limit reached; logging stopped for this process\r\n";
++            WriteFile(hFile, notice, sizeof(notice) - 1, &written, NULL);
++        }
++    }
++
+     static void AppendTraceLineDirect(const char* message) {
+         if (!message) return;
+ 
+         std::lock_guard<std::mutex> lock(g_traceFileMutex);
++        if (g_traceBytesWritten >= TraceByteLimit()) return;
+         wchar_t path[MAX_PATH] = {};
+         if (!EnsureTraceSessionInitializedLocked(path, _countof(path))) return;
+ 
+@@ -177,8 +194,7 @@ namespace Utils {
+             st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+             GetCurrentProcessId(), GetCurrentThreadId(), message);
+ 
+-        DWORD written = 0;
+-        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
++        WriteTraceLineLocked(hFile, line);
+         CloseHandle(hFile);
+     }
+ 
+@@ -492,7 +508,7 @@ namespace Utils {
+         if (format) {
+             va_list args;
+             va_start(args, format);
+-            vsprintf_s(text, format, args);
++            _vsnprintf_s(text, _TRUNCATE, format, args);
+             va_end(args);
+         }
+ 
+@@ -509,7 +525,7 @@ namespace Utils {
+         if (format) {
+             va_list args;
+             va_start(args, format);
+-            vsprintf_s(text, format, args);
++            _vsnprintf_s(text, _TRUNCATE, format, args);
+             va_end(args);
+         }
+         strncpy_s(g_watchdogStage, text, _TRUNCATE);
+@@ -556,7 +572,7 @@ namespace Utils {
+         char buffer[2048];
+         va_list args;
+         va_start(args, format);
+-        vsprintf_s(buffer, format, args);
++        _vsnprintf_s(buffer, _TRUNCATE, format, args);
+         va_end(args);
+         OutputDebugStringA(buffer);
+     }
+@@ -565,7 +581,7 @@ namespace Utils {
+         wchar_t buffer[2048];
+         va_list args;
+         va_start(args, format);
+-        vswprintf_s(buffer, format, args);
++        _vsnwprintf_s(buffer, _TRUNCATE, format, args);
+         va_end(args);
+         OutputDebugStringW(buffer);
+     }
+@@ -574,10 +590,11 @@ namespace Utils {
+         char message[3072];
+         va_list args;
+         va_start(args, format);
+-        vsprintf_s(message, format, args);
++        _vsnprintf_s(message, _TRUNCATE, format, args);
+         va_end(args);
+ 
+         std::lock_guard<std::mutex> lock(g_traceFileMutex);
++        if (g_traceBytesWritten >= TraceByteLimit()) return;
+ 
+         wchar_t path[MAX_PATH] = {};
+         if (!EnsureTraceSessionInitializedLocked(path, _countof(path))) return;
+@@ -594,8 +611,7 @@ namespace Utils {
+             st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+             GetCurrentProcessId(), GetCurrentThreadId(), message);
+ 
+-        DWORD written = 0;
+-        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
++        WriteTraceLineLocked(hFile, line);
+         CloseHandle(hFile);
+     }
+ 

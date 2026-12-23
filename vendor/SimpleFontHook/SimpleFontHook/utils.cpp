@@ -48,7 +48,8 @@ namespace Config {
     bool ArtemisRedirectFontFiles = true;
     bool ArtemisClearFontCacheOnSwitch = true;
     bool EnableKrkrHook = true;
-    bool KrkrDisablePrerenderedFonts = true;
+    bool KrkrDisablePrerenderedFonts = false;
+    int KrkrNativeDispatchMode = KrkrNativeDispatchAuto;
     bool EnableEntisHook = true;
     bool EntisDisableBitmapFonts = true;
     bool EntisRefreshFontOnSwitch = true;
@@ -74,6 +75,7 @@ namespace Config {
     bool EnableRenPyHook = true;
     bool RenPyRedirectFonts = true;
     bool RenPyRefreshFontOnSwitch = true;
+    bool EnableTopCatHook = true;
     wchar_t DxLibCachedFontNameW[LF_FACESIZE] = L"";
     wchar_t ForcedFontNameW[LF_FACESIZE] = L"galgame";
     wchar_t SourceFontNameW[LF_FACESIZE] = L"galgame";
@@ -133,6 +135,7 @@ namespace Utils {
     static char g_fontSwitchWatchFont[LF_FACESIZE * 4] = {};
     static std::mutex g_traceFileMutex;
     static bool g_traceSessionInitialized = false;
+    static ULONGLONG g_traceBytesWritten = 0;
 
     static void GetTracePath(wchar_t* path, size_t count) {
         if (!path || count == 0) return;
@@ -157,10 +160,26 @@ namespace Utils {
         return true;
     }
 
+    // The log restarts with every process, but one long session must not fill the disk.
+    static ULONGLONG TraceByteLimit() {
+        return Config::EnableDebugLog ? 64ull * 1024 * 1024 : 4ull * 1024 * 1024;
+    }
+
+    static void WriteTraceLineLocked(HANDLE hFile, const char* line) {
+        DWORD written = 0;
+        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
+        g_traceBytesWritten += written;
+        if (g_traceBytesWritten >= TraceByteLimit()) {
+            static const char notice[] = "[TRACE] size limit reached; logging stopped for this process\r\n";
+            WriteFile(hFile, notice, sizeof(notice) - 1, &written, NULL);
+        }
+    }
+
     static void AppendTraceLineDirect(const char* message) {
         if (!message) return;
 
         std::lock_guard<std::mutex> lock(g_traceFileMutex);
+        if (g_traceBytesWritten >= TraceByteLimit()) return;
         wchar_t path[MAX_PATH] = {};
         if (!EnsureTraceSessionInitializedLocked(path, _countof(path))) return;
 
@@ -175,8 +194,7 @@ namespace Utils {
             st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
             GetCurrentProcessId(), GetCurrentThreadId(), message);
 
-        DWORD written = 0;
-        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
+        WriteTraceLineLocked(hFile, line);
         CloseHandle(hFile);
     }
 
@@ -490,7 +508,7 @@ namespace Utils {
         if (format) {
             va_list args;
             va_start(args, format);
-            vsprintf_s(text, format, args);
+            _vsnprintf_s(text, _TRUNCATE, format, args);
             va_end(args);
         }
 
@@ -507,7 +525,7 @@ namespace Utils {
         if (format) {
             va_list args;
             va_start(args, format);
-            vsprintf_s(text, format, args);
+            _vsnprintf_s(text, _TRUNCATE, format, args);
             va_end(args);
         }
         strncpy_s(g_watchdogStage, text, _TRUNCATE);
@@ -554,7 +572,7 @@ namespace Utils {
         char buffer[2048];
         va_list args;
         va_start(args, format);
-        vsprintf_s(buffer, format, args);
+        _vsnprintf_s(buffer, _TRUNCATE, format, args);
         va_end(args);
         OutputDebugStringA(buffer);
     }
@@ -563,7 +581,7 @@ namespace Utils {
         wchar_t buffer[2048];
         va_list args;
         va_start(args, format);
-        vswprintf_s(buffer, format, args);
+        _vsnwprintf_s(buffer, _TRUNCATE, format, args);
         va_end(args);
         OutputDebugStringW(buffer);
     }
@@ -572,10 +590,11 @@ namespace Utils {
         char message[3072];
         va_list args;
         va_start(args, format);
-        vsprintf_s(message, format, args);
+        _vsnprintf_s(message, _TRUNCATE, format, args);
         va_end(args);
 
         std::lock_guard<std::mutex> lock(g_traceFileMutex);
+        if (g_traceBytesWritten >= TraceByteLimit()) return;
 
         wchar_t path[MAX_PATH] = {};
         if (!EnsureTraceSessionInitializedLocked(path, _countof(path))) return;
@@ -592,8 +611,7 @@ namespace Utils {
             st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
             GetCurrentProcessId(), GetCurrentThreadId(), message);
 
-        DWORD written = 0;
-        WriteFile(hFile, line, (DWORD)strlen(line), &written, NULL);
+        WriteTraceLineLocked(hFile, line);
         CloseHandle(hFile);
     }
 
@@ -736,6 +754,48 @@ namespace Utils {
         return std::wstring(buf.data());
     }
 
+    static std::string WideBytesToUtf8(std::wstring text, bool bigEndian) {
+        if (bigEndian) {
+            for (wchar_t& ch : text) ch = (wchar_t)_byteswap_ushort((unsigned short)ch);
+        }
+        return WideToUtf8(text.c_str());
+    }
+
+    // Editors save FontHook.ini as UTF-8 with or without BOM, as "Unicode"
+    // (UTF-16) or in the system code page. The parser works on UTF-8.
+    static std::string DecodeIniText(const std::string& bytes) {
+        if (bytes.compare(0, 3, "\xEF\xBB\xBF") == 0) return bytes.substr(3);
+        bool littleEndian = bytes.compare(0, 2, "\xFF\xFE") == 0;
+        bool bigEndian = bytes.compare(0, 2, "\xFE\xFF") == 0;
+        if (littleEndian || bigEndian) {
+            std::wstring text((bytes.size() - 2) / sizeof(wchar_t), L'\0');
+            memcpy(&text[0], bytes.data() + 2, text.size() * sizeof(wchar_t));
+            return WideBytesToUtf8(std::move(text), bigEndian);
+        }
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), (int)bytes.size(), NULL, 0) > 0)
+            return bytes;
+        int length = MultiByteToWideChar(CP_ACP, 0, bytes.data(), (int)bytes.size(), NULL, 0);
+        if (length <= 0) return bytes;
+        std::wstring text(length, L'\0');
+        MultiByteToWideChar(CP_ACP, 0, bytes.data(), (int)bytes.size(), &text[0], length);
+        return WideBytesToUtf8(std::move(text), false);
+    }
+
+    static std::string TrimIniText(const std::string& text) {
+        size_t begin = text.find_first_not_of(" \t\r");
+        if (begin == std::string::npos) return "";
+        return text.substr(begin, text.find_last_not_of(" \t\r") - begin + 1);
+    }
+
+    static bool WriteIniFile(const std::wstring& path, const std::string& text) {
+        HANDLE hFile = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hFile == INVALID_HANDLE_VALUE) return false;
+        DWORD written = 0;
+        bool complete = WriteFile(hFile, text.data(), (DWORD)text.size(), &written, NULL) && written == text.size();
+        CloseHandle(hFile);
+        return complete;
+    }
+
     // Get INI file path (next to the DLL)
     static std::wstring GetIniPath(HMODULE hModule) {
         wchar_t path[MAX_PATH];
@@ -773,16 +833,14 @@ namespace Utils {
         while (pos < content.size()) {
             size_t eol = content.find('\n', pos);
             if (eol == std::string::npos) eol = content.size();
-            std::string line = content.substr(pos, eol - pos);
+            std::string line = TrimIniText(content.substr(pos, eol - pos));
             pos = eol + 1;
-            // trim \r
-            if (!line.empty() && line.back() == '\r') line.pop_back();
             // skip empty, comments, section headers
             if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') continue;
             size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
-            std::string key = line.substr(0, eq);
-            std::string value = line.substr(eq + 1);
+            std::string key = TrimIniText(line.substr(0, eq));
+            std::string value = TrimIniText(line.substr(eq + 1));
             bool replaced = false;
             for (IniEntry& entry : entries) {
                 if (entry.key != key) continue;
@@ -835,7 +893,7 @@ namespace Utils {
 
         std::string out;
         out.reserve(4096);
-        out.append("[FontHook]\r\n");
+        out.append("\xEF\xBB\xBF[FontHook]\r\n"); // UTF-8 BOM
         AppendIniText(out, "FontNameW", WideToUtf8(Config::ForcedFontNameW));
 
         wchar_t fontNameAW[LF_FACESIZE];
@@ -884,6 +942,7 @@ namespace Utils {
         AppendIniInt(out, "ArtemisRubySize", Config::ArtemisRubySize);
         AppendIniBool(out, "EnableKrkrHook", Config::EnableKrkrHook);
         AppendIniBool(out, "KrkrDisablePrerenderedFonts", Config::KrkrDisablePrerenderedFonts);
+        AppendIniInt(out, "KrkrNativeDispatchMode", Config::KrkrNativeDispatchMode);
         AppendIniBool(out, "EnableEntisHook", Config::EnableEntisHook);
         AppendIniBool(out, "EntisDisableBitmapFonts", Config::EntisDisableBitmapFonts);
         AppendIniBool(out, "EntisRefreshFontOnSwitch", Config::EntisRefreshFontOnSwitch);
@@ -911,6 +970,7 @@ namespace Utils {
         AppendIniBool(out, "EnableRenPyHook", Config::EnableRenPyHook);
         AppendIniBool(out, "RenPyRedirectFonts", Config::RenPyRedirectFonts);
         AppendIniBool(out, "RenPyRefreshFontOnSwitch", Config::RenPyRefreshFontOnSwitch);
+        AppendIniBool(out, "EnableTopCatHook", Config::EnableTopCatHook);
 
         AppendIniBool(out, "EnableFontHeightScale", Config::EnableFontHeightScale);
         AppendIniBool(out, "EnableFontWidthScale", Config::EnableFontWidthScale);
@@ -927,18 +987,17 @@ namespace Utils {
         AppendIniInt(out, "FontLineSpacing", Config::FontLineSpacing);
         AppendIniInt(out, "FontWeight", Config::FontWeight);
 
-        // Write with UTF-8 BOM
-        HANDLE hFile = CreateFileW(iniPath.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (hFile == INVALID_HANDLE_VALUE) {
-            Log("[Config] Failed to write INI file");
-            return;
+        // Replace the file in one step: another process of the same game may be
+        // reading it, and this process may be terminated at any time.
+        std::wstring tempPath = iniPath + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+        if (!WriteIniFile(tempPath, out) ||
+            !MoveFileExW(tempPath.c_str(), iniPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(tempPath.c_str());
+            if (!WriteIniFile(iniPath, out)) {
+                Trace("[Config] Failed to write FontHook.ini err=%lu", GetLastError());
+                return;
+            }
         }
-        DWORD written;
-        // UTF-8 BOM
-        const BYTE bom[3] = { 0xEF, 0xBB, 0xBF };
-        WriteFile(hFile, bom, 3, &written, NULL);
-        WriteFile(hFile, out.c_str(), (DWORD)out.size(), &written, NULL);
-        CloseHandle(hFile);
 
         LogW(L"[Config] Saved config to %s (Font: %s)", iniPath.c_str(), Config::ForcedFontNameW);
     }
@@ -946,48 +1005,52 @@ namespace Utils {
     bool LoadConfig(HMODULE hModule) {
         std::wstring iniPath = GetIniPath(hModule);
 
-        HANDLE hFile = CreateFileW(iniPath.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        HANDLE hFile = INVALID_HANDLE_VALUE;
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            hFile = CreateFileW(iniPath.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            // An editor or another process may be writing the file right now.
+            if (hFile != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION) break;
+            Sleep(20);
+        }
         if (hFile == INVALID_HANDLE_VALUE) return false;
 
         DWORD fileSize = GetFileSize(hFile, NULL);
-        if (fileSize == 0 || fileSize == INVALID_FILE_SIZE) {
+        if (fileSize == 0 || fileSize == INVALID_FILE_SIZE || fileSize > 1024 * 1024) {
             CloseHandle(hFile);
             return false;
         }
 
         std::vector<char> buf(fileSize + 1, 0);
-        DWORD bytesRead;
-        ReadFile(hFile, buf.data(), fileSize, &bytesRead, NULL);
+        DWORD bytesRead = 0;
+        bool read = ReadFile(hFile, buf.data(), fileSize, &bytesRead, NULL) != FALSE;
         CloseHandle(hFile);
+        if (!read) return false;
 
-        std::string content(buf.data(), bytesRead);
-        // Skip UTF-8 BOM if present
-        if (content.size() >= 3 && (unsigned char)content[0] == 0xEF && (unsigned char)content[1] == 0xBB && (unsigned char)content[2] == 0xBF) {
-            content = content.substr(3);
-        }
+        std::string content = DecodeIniText(std::string(buf.data(), bytesRead));
 
         IniEntries kv = ParseIni(content);
         const std::string* fontNameWValue = FindIniValue(kv, "FontNameW");
-        // Restore font names
-        // A picker-only configuration is valid and must still load startup
-        // visibility and routing. Missing a font name does not invalidate it.
-        std::wstring fontW = fontNameWValue
-            ? Utf8ToWide(*fontNameWValue) : Config::ForcedFontNameW;
-        if (LooksLikeInternalMetricCloneName(fontW)) {
-            Trace("[Config] Ignored saved internal metric clone font name.");
-            fontW.clear();
-        }
-        wcsncpy_s(Config::ForcedFontNameW, fontW.c_str(), LF_FACESIZE - 1);
-        wcsncpy_s(Config::SourceFontNameW, fontW.c_str(), LF_FACESIZE - 1);
+        if (fontNameWValue) {
+            // Restore font names. Engine-only compatibility files may omit
+            // FontNameW and leave the compiled defaults unchanged.
+            std::wstring fontW = Utf8ToWide(*fontNameWValue);
+            if (LooksLikeInternalMetricCloneName(fontW)) {
+                Trace("[Config] Ignored saved internal metric clone font name.");
+                fontW.clear();
+            }
+            wcsncpy_s(Config::ForcedFontNameW, fontW.c_str(), LF_FACESIZE - 1);
+            wcsncpy_s(Config::SourceFontNameW, fontW.c_str(), LF_FACESIZE - 1);
 
-        if (const std::string* fontNameAValue = FindIniValue(kv, "FontNameA")) {
-            std::wstring fontAW = Utf8ToWide(*fontNameAValue);
-            if (LooksLikeInternalMetricCloneName(fontAW)) fontAW.clear();
-            WideCharToMultiByte(CP_ACP, 0, fontAW.c_str(), -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
-        } else {
-            WideCharToMultiByte(CP_ACP, 0, Config::ForcedFontNameW, -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            if (const std::string* fontNameAValue = FindIniValue(kv, "FontNameA")) {
+                std::wstring fontAW = Utf8ToWide(*fontNameAValue);
+                if (LooksLikeInternalMetricCloneName(fontAW)) fontAW.clear();
+                WideCharToMultiByte(CP_ACP, 0, fontAW.c_str(), -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            } else {
+                WideCharToMultiByte(CP_ACP, 0, Config::ForcedFontNameW, -1, Config::ForcedFontNameA, LF_FACESIZE - 1, NULL, NULL);
+            }
+            Config::ForcedFontNameA[LF_FACESIZE - 1] = '\0';
         }
-        Config::ForcedFontNameA[LF_FACESIZE - 1] = '\0';
 
         Config::EnableFontHook = ReadIniInt(kv, "EnableFontHook", 0) != 0;
         Config::EnableFaceNameReplace = ReadIniInt(kv, "EnableFaceNameReplace", 0) != 0;
@@ -1056,7 +1119,13 @@ namespace Utils {
         Config::ArtemisRedirectFontFiles = ReadIniInt(kv, "ArtemisRedirectFontFiles", 1) != 0;
         Config::ArtemisClearFontCacheOnSwitch = ReadIniInt(kv, "ArtemisClearFontCacheOnSwitch", 1) != 0;
         Config::EnableKrkrHook = ReadIniInt(kv, "EnableKrkrHook", 1) != 0;
-        Config::KrkrDisablePrerenderedFonts = ReadIniInt(kv, "KrkrDisablePrerenderedFonts", 1) != 0;
+        Config::KrkrDisablePrerenderedFonts = ReadIniInt(kv, "KrkrDisablePrerenderedFonts", 0) != 0;
+        Config::KrkrNativeDispatchMode = ReadIniInt(kv, "KrkrNativeDispatchMode",
+            Config::KrkrNativeDispatchAuto);
+        if (Config::KrkrNativeDispatchMode < Config::KrkrNativeDispatchAuto ||
+            Config::KrkrNativeDispatchMode > Config::KrkrNativeDispatchDisabled) {
+            Config::KrkrNativeDispatchMode = Config::KrkrNativeDispatchAuto;
+        }
         Config::EnableEntisHook = ReadIniInt(kv, "EnableEntisHook", 1) != 0;
         Config::EntisDisableBitmapFonts = ReadIniInt(kv, "EntisDisableBitmapFonts", 1) != 0;
         Config::EntisRefreshFontOnSwitch = ReadIniInt(kv, "EntisRefreshFontOnSwitch", 1) != 0;
@@ -1088,6 +1157,7 @@ namespace Utils {
         Config::EnableRenPyHook = ReadIniInt(kv, "EnableRenPyHook", 1) != 0;
         Config::RenPyRedirectFonts = ReadIniInt(kv, "RenPyRedirectFonts", 1) != 0;
         Config::RenPyRefreshFontOnSwitch = ReadIniInt(kv, "RenPyRefreshFontOnSwitch", 1) != 0;
+        Config::EnableTopCatHook = ReadIniInt(kv, "EnableTopCatHook", 1) != 0;
         if (const std::string* cachedDxLibValue = FindIniValue(kv, "DxLibCachedFontNameW")) {
             std::wstring cachedDxLibFont = Utf8ToWide(*cachedDxLibValue);
             wcsncpy_s(Config::DxLibCachedFontNameW, cachedDxLibFont.c_str(), LF_FACESIZE - 1);

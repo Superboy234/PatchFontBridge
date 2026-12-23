@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PatchFontBridge build settings. MSBuild imports this file automatically after
+  SimpleFontHook.vcxproj, so the upstream project file stays unmodified.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <!-- Upstream packs the DLL with UPX here. This build ships the linker output as is. -->
+    <PostBuildEventUseInBuild>false</PostBuildEventUseInBuild>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <!-- Static CRT: games must start without the Visual C++ redistributable. -->
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <RandomizedBaseAddress>true</RandomizedBaseAddress>
+      <DataExecutionPrevention>true</DataExecutionPrevention>
+      <SetChecksum>true</SetChecksum>
+      <!-- Full LTCG: incremental LTCG depends on the previous build. -->
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <!-- /guard:cf stays off. Engine adapters call functions they locate by
+           pattern scan inside other modules; those are not valid CFG targets. -->
+      <AdditionalOptions>/Brepro /PDBALTPATH:winmm.pdb %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ResourceCompile Include="$(MSBuildThisFileDirectory)SimpleFontHook\version.rc" />
+  </ItemGroup>
+</Project>

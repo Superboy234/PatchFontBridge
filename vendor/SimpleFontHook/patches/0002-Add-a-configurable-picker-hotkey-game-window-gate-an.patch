@@ -1,0 +1,215 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PatchFontBridge <patchfontbridge@example.invalid>
+Date: Wed, 23 Dec 2026 20:12:45 +0800
+Subject: [PATCH 2/8] Add a configurable picker hotkey, game window gate and
+ hidden startup
+
+
+diff --git a/SimpleFontHook/framework.h b/SimpleFontHook/framework.h
+index 5d4fbda..b2cf1a0 100644
+--- a/SimpleFontHook/framework.h
++++ b/SimpleFontHook/framework.h
+@@ -30,6 +30,9 @@ namespace Config {
+     extern bool EnableCodepageRedirect;
+     extern bool EnableTextSubstitution;
+     extern bool PickerShowOnStartup;
++    extern bool PickerRequireGameWindow;
++    extern UINT PickerHotkeyVK;
++    extern UINT PickerHotkeyModifiers;
+     extern int TextSubstitutionMode;
+     extern UINT TextSubstitutionCodepage;
+     extern UINT YurisAtlasCodepage;
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_install.cppinc b/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
+index 9dc0c7d..83e00ca 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_install.cppinc
+@@ -189,6 +189,7 @@ static void AttachHooksByCategory() {
+ void Install(HMODULE hModule) {
+     g_hModule = hModule;
+     Utils::LoadConfig(hModule);
++    Utils::Trace("[PickerPreference] vk=%u modifiers=%u require_game_window=%d", Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, Config::PickerRequireGameWindow ? 1 : 0);
+     Utils::Trace("[TRACE] process attach module=%p exe pid=%lu", hModule, GetCurrentProcessId());
+     KrkrPatchMapPrerenderedFontName();
+     EntisCompat::Prepare();
+@@ -200,7 +201,12 @@ void Install(HMODULE hModule) {
+     BgiCompat::InstallInOpenDetourTransaction();
+     Unity::InstallInOpenDetourTransaction();
+     UnityMono::InstallInOpenDetourTransaction();
+-    DetourTransactionCommit();
++    PVOID* failedHook = nullptr;
++    LONG hookCommitResult = DetourTransactionCommitEx(&failedHook);
++    Utils::Trace("[HookHealth] transaction_result=%ld failed_pointer=%p pid=%lu", hookCommitResult, failedHook, GetCurrentProcessId());
++    if (hookCommitResult != NO_ERROR) {
++        Utils::Trace("[HookHealth] Font hooks were not committed; picker availability does not imply replacement is active.");
++    }
+     TopCatCompat::Install();
+     Yuris::Start();
+     Unity::StartApplyThread();
+diff --git a/SimpleFontHook/hooks/internal/font_hooks_runtime.cppinc b/SimpleFontHook/hooks/internal/font_hooks_runtime.cppinc
+index 85a61e8..f4575e8 100644
+--- a/SimpleFontHook/hooks/internal/font_hooks_runtime.cppinc
++++ b/SimpleFontHook/hooks/internal/font_hooks_runtime.cppinc
+@@ -34,9 +34,37 @@ static bool IsPickerThread() {
+             GetCurrentThreadId() == HookWorkerThreadId(&g_pickerThread));
+ }
+ 
++static BOOL CALLBACK FindPickerGameWindow(HWND window, LPARAM result) {
++    DWORD pid = 0;
++    GetWindowThreadProcessId(window, &pid);
++    if (pid != GetCurrentProcessId() || !IsWindowVisible(window)) return TRUE;
++    wchar_t name[128] = {};
++    GetClassNameW(window, name, 128);
++    if (wcscmp(name, L"FontPickerOverlay") == 0 || wcscmp(name, L"#32770") == 0 ||
++        wcscmp(name, L"ConsoleWindowClass") == 0) return TRUE;
++    RECT client = {};
++    if (!GetClientRect(window, &client) || client.right - client.left < 240 ||
++        client.bottom - client.top < 120) return TRUE;
++    *reinterpret_cast<HWND*>(result) = window;
++    return FALSE;
++}
++
+ static unsigned __stdcall FontPickerThread(void* param) {
+     if (Utils::IsShuttingDown()) return 0;
+     InterlockedExchange(&g_pickerThread.threadId, (LONG)GetCurrentThreadId());
++    if (Config::PickerRequireGameWindow) {
++        Utils::Trace("[PickerRouting] waiting for game window pid=%lu", GetCurrentProcessId());
++        while (!Utils::IsShuttingDown()) {
++            HWND gameWindow = nullptr;
++            EnumWindows(FindPickerGameWindow, reinterpret_cast<LPARAM>(&gameWindow));
++            if (gameWindow) {
++                Utils::Trace("[PickerRouting] game window found pid=%lu hwnd=%p", GetCurrentProcessId(), gameWindow);
++                break;
++            }
++            Sleep(200);
++        }
++        if (Utils::IsShuttingDown()) return 0;
++    }
+     FontPicker::Init((HMODULE)param);
+     return 0;
+ }
+diff --git a/SimpleFontHook/ui/README.md b/SimpleFontHook/ui/README.md
+index 6ce49c8..9053f54 100644
+--- a/SimpleFontHook/ui/README.md
++++ b/SimpleFontHook/ui/README.md
+@@ -97,3 +97,9 @@
+ | 关闭窗口 | `Shutdown` 发布退出消息 | UI 线程退出，不等待引擎工作线程 |
+ 
+ 完整输入固定和结果判定见 [功能证据与复刻流程](../../docs/reproduction.md)。
++
++WinmmProxyMaker 版本支持 PickerHotkeyVK/PickerHotkeyModifiers，首选用户配置的快捷键，失败时使用原有回退键。
++
++WinmmProxyMaker 1.3：PickerRequireGameWindow=1 时等待本进程真实可见应用窗口再建立选择器，避免启动器占用快捷键。选择器标题显示进程名与 PID；候选字体探测通过原始 CreateFontIndirectExW，避免汉化补丁强制字体污染 ANSI 名称解析。
++
++WinmmProxyMaker 1.3.1：缺少 FontNameW 的选择器配置仍然有效。PickerShowOnStartup=0 始终保持启动隐藏，不因热键注册失败自动显示窗口。
+diff --git a/SimpleFontHook/ui/internal/font_picker_lifecycle.cppinc b/SimpleFontHook/ui/internal/font_picker_lifecycle.cppinc
+index 6f1b9d9..cf139e2 100644
+--- a/SimpleFontHook/ui/internal/font_picker_lifecycle.cppinc
++++ b/SimpleFontHook/ui/internal/font_picker_lifecycle.cppinc
+@@ -17,9 +17,15 @@ static void CreatePickerWindow() {
+     // window procedure and DWM policy suppress all native frame rendering.
+     DWORD pickerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
+         WS_THICKFRAME | WS_MINIMIZEBOX;
++    wchar_t exePath[MAX_PATH] = {};
++    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
++    const wchar_t* exeName = wcsrchr(exePath, L'\\');
++    exeName = exeName ? exeName + 1 : exePath;
++    wchar_t pickerTitle[MAX_PATH + 80] = {};
++    swprintf_s(pickerTitle, L"SimpleFontHook - %s [PID %lu]", exeName, GetCurrentProcessId());
+     g_hWnd = CreateWindowExW(
+         WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_LAYERED,
+-        WND_CLASS, L"Font Selection Assistant", pickerStyle,
++        WND_CLASS, pickerTitle, pickerStyle,
+         (screenW - WINDOW_WIDTH) / 2, (screenH - WINDOW_HEIGHT) / 2,
+         WINDOW_WIDTH, WINDOW_HEIGHT,
+         NULL, NULL, g_hModule, NULL);
+@@ -81,7 +87,29 @@ static void CreatePickerWindow() {
+     };
+     g_toggleHotkeyRegistered = false;
+     wcscpy_s(g_toggleHotkeyDisplayName, L"未注册");
++    // Honor the preset; fallback keys remain available if another process owns it.
++    wchar_t configuredName[64] = L"";
++    if (Config::PickerHotkeyModifiers & MOD_CONTROL) wcscat_s(configuredName, L"Ctrl+");
++    if (Config::PickerHotkeyModifiers & MOD_ALT) wcscat_s(configuredName, L"Alt+");
++    if (Config::PickerHotkeyModifiers & MOD_SHIFT) wcscat_s(configuredName, L"Shift+");
++    if (Config::PickerHotkeyModifiers & MOD_WIN) wcscat_s(configuredName, L"Win+");
++    wchar_t keyName[32] = L"";
++    LONG scan = (LONG)(MapVirtualKeyW(Config::PickerHotkeyVK, MAPVK_VK_TO_VSC) << 16);
++    if (Config::PickerHotkeyVK == VK_INSERT || Config::PickerHotkeyVK == VK_SCROLL) scan |= 1 << 24;
++    if (!GetKeyNameTextW(scan, keyName, 32)) swprintf_s(keyName, L"VK %u", Config::PickerHotkeyVK);
++    wcscat_s(configuredName, keyName);
++    if (RegisterHotKey(g_hWnd, HOTKEY_TOGGLE_PICKER_INSERT,
++        MOD_NOREPEAT | Config::PickerHotkeyModifiers, Config::PickerHotkeyVK)) {
++        g_toggleHotkeyRegistered = true;
++        wcscpy_s(g_toggleHotkeyDisplayName, configuredName);
++        Utils::Trace("[Picker] Registered configured hotkey vk=%u modifiers=%u",
++            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers);
++    } else {
++        Utils::Trace("[Picker] Configured hotkey failed vk=%u modifiers=%u err=%lu",
++            Config::PickerHotkeyVK, Config::PickerHotkeyModifiers, GetLastError());
++    }
+     for (const HotKeyCandidate& hotkey : hotkeys) {
++        if (g_toggleHotkeyRegistered) break;
+         if (RegisterHotKey(g_hWnd, hotkey.id, hotkey.modifiers, hotkey.vk)) {
+             g_toggleHotkeyRegistered = true;
+             wcscpy_s(g_toggleHotkeyDisplayName, hotkey.displayName);
+@@ -218,7 +246,9 @@ void Init(HMODULE hModule) {
+         ApplyRestoredConfigToGame();
+     }
+ 
+-    if (hasSavedConfig && !Config::PickerShowOnStartup && g_toggleHotkeyRegistered) {
++    // Startup visibility is independent of saved font and global hotkey
++    // availability. Launcher instances must not pop up as a fallback.
++    if (!Config::PickerShowOnStartup) {
+         ShowWindow(g_hWnd, SW_HIDE);
+         g_visible = false;
+     } else {
+diff --git a/SimpleFontHook/utils.cpp b/SimpleFontHook/utils.cpp
+index ac0badc..555d62d 100644
+--- a/SimpleFontHook/utils.cpp
++++ b/SimpleFontHook/utils.cpp
+@@ -27,6 +27,9 @@ namespace Config {
+     bool EnableCodepageRedirect = false;
+     bool EnableTextSubstitution = false;
+     bool PickerShowOnStartup = true;
++    bool PickerRequireGameWindow = false;
++    UINT PickerHotkeyVK = VK_INSERT;
++    UINT PickerHotkeyModifiers = 0;
+     int TextSubstitutionMode = TextSubstitutionModeJapaneseTraditional;
+     UINT TextSubstitutionCodepage = 932;
+     UINT YurisAtlasCodepage = 0;
+@@ -853,6 +856,9 @@ namespace Utils {
+         AppendIniUnsigned(out, "CodepageRedirectTo", Config::CodepageRedirectTo);
+         AppendIniBool(out, "EnableTextSubstitution", Config::EnableTextSubstitution);
+         AppendIniBool(out, "PickerShowOnStartup", Config::PickerShowOnStartup);
++        AppendIniBool(out, "PickerRequireGameWindow", Config::PickerRequireGameWindow);
++        AppendIniInt(out, "PickerHotkeyVK", (int)Config::PickerHotkeyVK);
++        AppendIniInt(out, "PickerHotkeyModifiers", (int)Config::PickerHotkeyModifiers);
+         AppendIniInt(out, "TextSubstitutionMode", Config::TextSubstitutionMode);
+         AppendIniUnsigned(out, "TextSubstitutionCodepage", Config::TextSubstitutionCodepage);
+         AppendIniUnsigned(out, "SpoofFromCharset", Config::SpoofFromCharset);
+@@ -1011,6 +1017,10 @@ namespace Utils {
+             ReadIniInt(kv, "ToCodePage", CP_UTF8));
+         Config::EnableTextSubstitution = ReadIniInt(kv, "EnableTextSubstitution", 0) != 0;
+         Config::PickerShowOnStartup = ReadIniInt(kv, "PickerShowOnStartup", 1) != 0;
++        Config::PickerRequireGameWindow = ReadIniInt(kv, "PickerRequireGameWindow", 0) != 0;
++        Config::PickerHotkeyVK = (UINT)ReadIniInt(kv, "PickerHotkeyVK", VK_INSERT);
++        if (!Config::PickerHotkeyVK || Config::PickerHotkeyVK > 255) Config::PickerHotkeyVK = VK_INSERT;
++        Config::PickerHotkeyModifiers = (UINT)ReadIniInt(kv, "PickerHotkeyModifiers", 0) & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
+         Config::TextSubstitutionMode = ReadIniInt(kv, "TextSubstitutionMode", Config::TextSubstitutionModeJapaneseTraditional);
+         if (Config::TextSubstitutionMode < Config::TextSubstitutionModeJapaneseTraditional ||
+             Config::TextSubstitutionMode > Config::TextSubstitutionModeSimplifiedToTraditional) {
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 2a472db..da2297a 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -207,3 +207,10 @@ DebugPickerThreadLogLimit=32
+ 
+ 逐项验证时保存 `FontHook.ini`、`FontHook.trace.log` 和进程内版本号；完整的样本固定与
+ 证据字段见 [功能证据与复刻流程](reproduction.md)。
++
++## WinmmProxyMaker 快捷键扩展
++PickerHotkeyVK 指定虚拟键（1–255），PickerHotkeyModifiers 为 Alt=1、Ctrl=2、Shift=4、Win=8 的组合。默认 Insert；保存配置时保留这两个字段。启动时先尝试自定义键，注册失败时使用 Insert/Pause/Scroll Lock 回退；修改后重启游戏生效。
++
++PickerRequireGameWindow=1：选择器等待本进程游戏窗口，字体钩子安装时机保持不变。FontPreset OverrideFont 默认关闭；快捷键配置不自动修改字体、字集或代码页。
++
++WinmmProxyMaker 1.3.1：FontNameW 可省略；读取配置不会提前返回，快捷键与启动显示配置仍然生效。启动隐藏不依赖全局热键注册成功。

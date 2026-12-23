@@ -8,11 +8,11 @@
   "binaries": [
     {
       "path": "SimpleFontHook/x32/winmm.dll",
-      "sha256": "0dcfc690ddfdb97a8a8142411a703229cc3b673a07636edc7fd6bb2d08c24f19"
+      "sha256": "b10eebdeb0a074d19bb7198a9097f1b2400f01a38b16ddfbb5675e491b892a29"
     },
     {
       "path": "SimpleFontHook/x64/winmm.dll",
-      "sha256": "a60119826862f8e19ce20e97ac02fd4ee2c70e630facc8348f6beb77eb752dad"
+      "sha256": "022896f097b7dfb0e887c16cbd576cca7b37e1a9de7bb59b57292c941857e1f0"
     },
     {
       "path": "prebuilt/x86/proxy.dll",

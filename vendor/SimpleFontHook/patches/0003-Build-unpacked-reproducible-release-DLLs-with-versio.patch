@@ -1,0 +1,292 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PatchFontBridge <patchfontbridge@example.invalid>
+Date: Wed, 23 Dec 2026 20:15:43 +0800
+Subject: [PATCH 3/8] Build unpacked, reproducible release DLLs with version
+ information
+
+
+diff --git a/Directory.Build.targets b/Directory.Build.targets
+new file mode 100644
+index 0000000..9c29a3f
+--- /dev/null
++++ b/Directory.Build.targets
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  PatchFontBridge build settings. MSBuild imports this file automatically after
++  SimpleFontHook.vcxproj, so the upstream project file stays unmodified.
++-->
++<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++  <PropertyGroup>
++    <!-- Upstream packs the DLL with UPX here. This build ships the linker output as is. -->
++    <PostBuildEventUseInBuild>false</PostBuildEventUseInBuild>
++  </PropertyGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
++    <ClCompile>
++      <!-- Static CRT: games must start without the Visual C++ redistributable. -->
++      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
++      <AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions>
++    </ClCompile>
++    <Link>
++      <RandomizedBaseAddress>true</RandomizedBaseAddress>
++      <DataExecutionPrevention>true</DataExecutionPrevention>
++      <SetChecksum>true</SetChecksum>
++      <!-- Full LTCG: incremental LTCG depends on the previous build. -->
++      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
++      <!-- /guard:cf stays off. Engine adapters call functions they locate by
++           pattern scan inside other modules; those are not valid CFG targets. -->
++      <AdditionalOptions>/Brepro /PDBALTPATH:winmm.pdb %(AdditionalOptions)</AdditionalOptions>
++    </Link>
++  </ItemDefinitionGroup>
++  <ItemGroup>
++    <ResourceCompile Include="$(MSBuildThisFileDirectory)SimpleFontHook\version.rc" />
++  </ItemGroup>
++</Project>
+diff --git a/SimpleFontHook/hooks/font_hooks.cpp b/SimpleFontHook/hooks/font_hooks.cpp
+index 5ec85cb..0fbeda2 100644
+--- a/SimpleFontHook/hooks/font_hooks.cpp
++++ b/SimpleFontHook/hooks/font_hooks.cpp
+@@ -1,7 +1,7 @@
+ #include "../framework.h"
+ #include "font_hooks.h"
+ #ifdef _WIN64
+-#include "../winmm_proxy.h"
++#include "../winmm_exports_x64.h"
+ #endif
+ #include "../font/font_patcher.h"
+ #include "../ui/font_picker.h"
+diff --git a/SimpleFontHook/version.rc b/SimpleFontHook/version.rc
+new file mode 100644
+index 0000000..986de07
+--- /dev/null
++++ b/SimpleFontHook/version.rc
+@@ -0,0 +1,33 @@
++// Version information of the PatchFontBridge build of SimpleFontHook.
++#include <winver.h>
++
++VS_VERSION_INFO VERSIONINFO
++FILEVERSION 2,9,0,0
++PRODUCTVERSION 2,9,0,0
++FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
++FILEFLAGS VS_FF_SPECIALBUILD
++FILEOS VOS_NT_WINDOWS32
++FILETYPE VFT_DLL
++FILESUBTYPE VFT2_UNKNOWN
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904B0"
++        BEGIN
++            VALUE "CompanyName", "SimpleFontHook by SuQiandYing, modified build by PatchFontBridge"
++            VALUE "FileDescription", "SimpleFontHook 2.9 (PatchFontBridge build)"
++            VALUE "FileVersion", "2.9.0.0"
++            VALUE "InternalName", "SimpleFontHook"
++            VALUE "LegalCopyright", "Copyright (c) 2026 SuQiandYing. MIT License."
++            VALUE "OriginalFilename", "winmm.dll"
++            VALUE "ProductName", "SimpleFontHook"
++            VALUE "ProductVersion", "2.9 (upstream db1d424)"
++            VALUE "Comments", "Font replacement hook for games. Forwards winmm calls to the Windows system DLL. https://github.com/SuQiandYing/SimpleFontHook"
++            VALUE "SpecialBuild", "Modified for PatchFontBridge"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 0x04B0
++    END
++END
+diff --git a/SimpleFontHook/winmm_exports_x64.h b/SimpleFontHook/winmm_exports_x64.h
+new file mode 100644
+index 0000000..a7c04cd
+--- /dev/null
++++ b/SimpleFontHook/winmm_exports_x64.h
+@@ -0,0 +1,190 @@
++#pragma once
++// x64 winmm exports: the names and ordinals of the Windows system DLL.
++// Replaces winmm_proxy.h, which lets the linker assign ordinals and lacks
++// WOWAppExit and the unnamed ordinal 2.
++#define SFH_FORWARD(name, ordinal) \
++    __pragma(comment(linker, "/export:" #name "=C:\\Windows\\System32\\winmm." #name ",@" #ordinal))
++
++#pragma comment(linker, "/export:winmm_ordinal2=C:\\Windows\\System32\\winmm.#2,@2,NONAME")
++SFH_FORWARD(mciExecute, 3)
++SFH_FORWARD(CloseDriver, 4)
++SFH_FORWARD(DefDriverProc, 5)
++SFH_FORWARD(DriverCallback, 6)
++SFH_FORWARD(DrvGetModuleHandle, 7)
++SFH_FORWARD(GetDriverModuleHandle, 8)
++SFH_FORWARD(OpenDriver, 9)
++SFH_FORWARD(PlaySound, 10)
++SFH_FORWARD(PlaySoundA, 11)
++SFH_FORWARD(PlaySoundW, 12)
++SFH_FORWARD(SendDriverMessage, 13)
++SFH_FORWARD(WOWAppExit, 14)
++SFH_FORWARD(auxGetDevCapsA, 15)
++SFH_FORWARD(auxGetDevCapsW, 16)
++SFH_FORWARD(auxGetNumDevs, 17)
++SFH_FORWARD(auxGetVolume, 18)
++SFH_FORWARD(auxOutMessage, 19)
++SFH_FORWARD(auxSetVolume, 20)
++SFH_FORWARD(joyConfigChanged, 21)
++SFH_FORWARD(joyGetDevCapsA, 22)
++SFH_FORWARD(joyGetDevCapsW, 23)
++SFH_FORWARD(joyGetNumDevs, 24)
++SFH_FORWARD(joyGetPos, 25)
++SFH_FORWARD(joyGetPosEx, 26)
++SFH_FORWARD(joyGetThreshold, 27)
++SFH_FORWARD(joyReleaseCapture, 28)
++SFH_FORWARD(joySetCapture, 29)
++SFH_FORWARD(joySetThreshold, 30)
++SFH_FORWARD(mciDriverNotify, 31)
++SFH_FORWARD(mciDriverYield, 32)
++SFH_FORWARD(mciFreeCommandResource, 33)
++SFH_FORWARD(mciGetCreatorTask, 34)
++SFH_FORWARD(mciGetDeviceIDA, 35)
++SFH_FORWARD(mciGetDeviceIDFromElementIDA, 36)
++SFH_FORWARD(mciGetDeviceIDFromElementIDW, 37)
++SFH_FORWARD(mciGetDeviceIDW, 38)
++SFH_FORWARD(mciGetDriverData, 39)
++SFH_FORWARD(mciGetErrorStringA, 40)
++SFH_FORWARD(mciGetErrorStringW, 41)
++SFH_FORWARD(mciGetYieldProc, 42)
++SFH_FORWARD(mciLoadCommandResource, 43)
++SFH_FORWARD(mciSendCommandA, 44)
++SFH_FORWARD(mciSendCommandW, 45)
++SFH_FORWARD(mciSendStringA, 46)
++SFH_FORWARD(mciSendStringW, 47)
++SFH_FORWARD(mciSetDriverData, 48)
++SFH_FORWARD(mciSetYieldProc, 49)
++SFH_FORWARD(midiConnect, 50)
++SFH_FORWARD(midiDisconnect, 51)
++SFH_FORWARD(midiInAddBuffer, 52)
++SFH_FORWARD(midiInClose, 53)
++SFH_FORWARD(midiInGetDevCapsA, 54)
++SFH_FORWARD(midiInGetDevCapsW, 55)
++SFH_FORWARD(midiInGetErrorTextA, 56)
++SFH_FORWARD(midiInGetErrorTextW, 57)
++SFH_FORWARD(midiInGetID, 58)
++SFH_FORWARD(midiInGetNumDevs, 59)
++SFH_FORWARD(midiInMessage, 60)
++SFH_FORWARD(midiInOpen, 61)
++SFH_FORWARD(midiInPrepareHeader, 62)
++SFH_FORWARD(midiInReset, 63)
++SFH_FORWARD(midiInStart, 64)
++SFH_FORWARD(midiInStop, 65)
++SFH_FORWARD(midiInUnprepareHeader, 66)
++SFH_FORWARD(midiOutCacheDrumPatches, 67)
++SFH_FORWARD(midiOutCachePatches, 68)
++SFH_FORWARD(midiOutClose, 69)
++SFH_FORWARD(midiOutGetDevCapsA, 70)
++SFH_FORWARD(midiOutGetDevCapsW, 71)
++SFH_FORWARD(midiOutGetErrorTextA, 72)
++SFH_FORWARD(midiOutGetErrorTextW, 73)
++SFH_FORWARD(midiOutGetID, 74)
++SFH_FORWARD(midiOutGetNumDevs, 75)
++SFH_FORWARD(midiOutGetVolume, 76)
++SFH_FORWARD(midiOutLongMsg, 77)
++SFH_FORWARD(midiOutMessage, 78)
++SFH_FORWARD(midiOutOpen, 79)
++SFH_FORWARD(midiOutPrepareHeader, 80)
++SFH_FORWARD(midiOutReset, 81)
++SFH_FORWARD(midiOutSetVolume, 82)
++SFH_FORWARD(midiOutShortMsg, 83)
++SFH_FORWARD(midiOutUnprepareHeader, 84)
++SFH_FORWARD(midiStreamClose, 85)
++SFH_FORWARD(midiStreamOpen, 86)
++SFH_FORWARD(midiStreamOut, 87)
++SFH_FORWARD(midiStreamPause, 88)
++SFH_FORWARD(midiStreamPosition, 89)
++SFH_FORWARD(midiStreamProperty, 90)
++SFH_FORWARD(midiStreamRestart, 91)
++SFH_FORWARD(midiStreamStop, 92)
++SFH_FORWARD(mixerClose, 93)
++SFH_FORWARD(mixerGetControlDetailsA, 94)
++SFH_FORWARD(mixerGetControlDetailsW, 95)
++SFH_FORWARD(mixerGetDevCapsA, 96)
++SFH_FORWARD(mixerGetDevCapsW, 97)
++SFH_FORWARD(mixerGetID, 98)
++SFH_FORWARD(mixerGetLineControlsA, 99)
++SFH_FORWARD(mixerGetLineControlsW, 100)
++SFH_FORWARD(mixerGetLineInfoA, 101)
++SFH_FORWARD(mixerGetLineInfoW, 102)
++SFH_FORWARD(mixerGetNumDevs, 103)
++SFH_FORWARD(mixerMessage, 104)
++SFH_FORWARD(mixerOpen, 105)
++SFH_FORWARD(mixerSetControlDetails, 106)
++SFH_FORWARD(mmDrvInstall, 107)
++SFH_FORWARD(mmGetCurrentTask, 108)
++SFH_FORWARD(mmTaskBlock, 109)
++SFH_FORWARD(mmTaskCreate, 110)
++SFH_FORWARD(mmTaskSignal, 111)
++SFH_FORWARD(mmTaskYield, 112)
++SFH_FORWARD(mmioAdvance, 113)
++SFH_FORWARD(mmioAscend, 114)
++SFH_FORWARD(mmioClose, 115)
++SFH_FORWARD(mmioCreateChunk, 116)
++SFH_FORWARD(mmioDescend, 117)
++SFH_FORWARD(mmioFlush, 118)
++SFH_FORWARD(mmioGetInfo, 119)
++SFH_FORWARD(mmioInstallIOProcA, 120)
++SFH_FORWARD(mmioInstallIOProcW, 121)
++SFH_FORWARD(mmioOpenA, 122)
++SFH_FORWARD(mmioOpenW, 123)
++SFH_FORWARD(mmioRead, 124)
++SFH_FORWARD(mmioRenameA, 125)
++SFH_FORWARD(mmioRenameW, 126)
++SFH_FORWARD(mmioSeek, 127)
++SFH_FORWARD(mmioSendMessage, 128)
++SFH_FORWARD(mmioSetBuffer, 129)
++SFH_FORWARD(mmioSetInfo, 130)
++SFH_FORWARD(mmioStringToFOURCCA, 131)
++SFH_FORWARD(mmioStringToFOURCCW, 132)
++SFH_FORWARD(mmioWrite, 133)
++SFH_FORWARD(mmsystemGetVersion, 134)
++SFH_FORWARD(sndPlaySoundA, 135)
++SFH_FORWARD(sndPlaySoundW, 136)
++SFH_FORWARD(timeBeginPeriod, 137)
++SFH_FORWARD(timeEndPeriod, 138)
++SFH_FORWARD(timeGetDevCaps, 139)
++SFH_FORWARD(timeGetSystemTime, 140)
++SFH_FORWARD(timeGetTime, 141)
++SFH_FORWARD(timeKillEvent, 142)
++SFH_FORWARD(timeSetEvent, 143)
++SFH_FORWARD(waveInAddBuffer, 144)
++SFH_FORWARD(waveInClose, 145)
++SFH_FORWARD(waveInGetDevCapsA, 146)
++SFH_FORWARD(waveInGetDevCapsW, 147)
++SFH_FORWARD(waveInGetErrorTextA, 148)
++SFH_FORWARD(waveInGetErrorTextW, 149)
++SFH_FORWARD(waveInGetID, 150)
++SFH_FORWARD(waveInGetNumDevs, 151)
++SFH_FORWARD(waveInGetPosition, 152)
++SFH_FORWARD(waveInMessage, 153)
++SFH_FORWARD(waveInOpen, 154)
++SFH_FORWARD(waveInPrepareHeader, 155)
++SFH_FORWARD(waveInReset, 156)
++SFH_FORWARD(waveInStart, 157)
++SFH_FORWARD(waveInStop, 158)
++SFH_FORWARD(waveInUnprepareHeader, 159)
++SFH_FORWARD(waveOutBreakLoop, 160)
++SFH_FORWARD(waveOutClose, 161)
++SFH_FORWARD(waveOutGetDevCapsA, 162)
++SFH_FORWARD(waveOutGetDevCapsW, 163)
++SFH_FORWARD(waveOutGetErrorTextA, 164)
++SFH_FORWARD(waveOutGetErrorTextW, 165)
++SFH_FORWARD(waveOutGetID, 166)
++SFH_FORWARD(waveOutGetNumDevs, 167)
++SFH_FORWARD(waveOutGetPitch, 168)
++SFH_FORWARD(waveOutGetPlaybackRate, 169)
++SFH_FORWARD(waveOutGetPosition, 170)
++SFH_FORWARD(waveOutGetVolume, 171)
++SFH_FORWARD(waveOutMessage, 172)
++SFH_FORWARD(waveOutOpen, 173)
++SFH_FORWARD(waveOutPause, 174)
++SFH_FORWARD(waveOutPrepareHeader, 175)
++SFH_FORWARD(waveOutReset, 176)
++SFH_FORWARD(waveOutRestart, 177)
++SFH_FORWARD(waveOutSetPitch, 178)
++SFH_FORWARD(waveOutSetPlaybackRate, 179)
++SFH_FORWARD(waveOutSetVolume, 180)
++SFH_FORWARD(waveOutUnprepareHeader, 181)
++SFH_FORWARD(waveOutWrite, 182)
++
++#undef SFH_FORWARD

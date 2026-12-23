@@ -1,6 +1,8 @@
 #include "../framework.h"
 #include "font_hooks.h"
-#include "../winmm_proxy.h"
+#ifdef _WIN64
+#include "../winmm_exports_x64.h"
+#endif
 #include "../font/font_patcher.h"
 #include "../ui/font_picker.h"
 #include "hook_policy.h"
@@ -38,6 +40,7 @@
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "version.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "comctl32.lib")
 
@@ -53,7 +56,9 @@ static bool MajiroShouldReplaceFontDataQueries();
 static bool DxLibShouldReplaceFontDataQueries();
 static bool MajiroShouldDecodeAnsiTextAsCp932Wide();
 namespace BgiCompat {
-static bool NormalizeReplacementFontMetrics(const LOGFONTW& sourceLogfont, LOGFONTW& replacementLogfont);
+static bool ShouldPreserveLogicalOutlineFontNames();
+static bool NormalizeReplacementFontMetrics(const LOGFONTW& sourceLogfont,
+    LOGFONTW& replacementLogfont, const void* callerAddress = nullptr);
 static bool ShouldCreateAnsiFontThroughWide();
 static bool BeginTextOutput(HDC hdc, int* y);
 static void EndTextOutput(bool entered);
@@ -103,6 +108,7 @@ static bool SoftpalShouldUseNaturalReplacementWidth();
 #include "internal/font_hooks_text_render.cppinc"
 #include "internal/font_hooks_font_queries.cppinc"
 #include "internal/font_hooks_font_creation.cppinc"
+#include "internal/engines/topcat/topcat_font.cppinc"
 #include "internal/engines/bgi/bgi_compat.cppinc"
 #include "internal/font_hooks_platform.cppinc"
 #include "internal/font_hooks_install.cppinc"
