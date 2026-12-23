@@ -109,7 +109,10 @@ sealed class InstallPlan {
         Add(r.IsUpdate ? FileAction.Update : FileAction.Add, @".WinmmProxyMaker\", L.T("安裝紀錄，以及還原用的備份", "Installation record and the backups used for restoring"));
     }
 
-    static Exception MissingPatch(InstallRequest r) { return new FileNotFoundException(L.T("找不到漢化補丁：", "The localization patch was not found: ") + r.Patch); }
+    static Exception MissingPatch(InstallRequest r) {
+        string advice = r.IsUpdate && Same(r.Patch, r.Record.SourcePatch) ? r.Record.SourceAdvice : null;
+        return new FileNotFoundException(advice ?? L.T("找不到漢化補丁：", "The localization patch was not found: ") + r.Patch);
+    }
 
     static List<NewFile> NewFiles(InstallRequest r, RestoredFolder folder, string patch) {
         var game = new Pe(r.Game);
@@ -223,7 +226,9 @@ sealed class InstallPlan {
             // Removed already, for example by antivirus software.
             if (file.Gone && !file.Existed) continue;
             bool modified = state.Modified.Any(m => Same(m, file.Target));
-            string note = modified ? L.T("安裝後被改過，會先備份", "Changed after the installation; backed up first") : file.Existed ? L.T("放回安裝前的檔案", "The file from before the installation returns") : file.Role;
+            string note = modified ? L.T("安裝後被改過，會先備份", "Changed after the installation; backed up first")
+                : record.SourceGone && Same(file.Relative, record.Payload) ? L.T("漢化補丁的副本。原本的檔案已經不在了，所以會先另存一份到 .WinmmProxyMaker\\backups", "Copy of the patch. The original file is gone, so a copy is saved in .WinmmProxyMaker\\backups first")
+                : file.Existed ? L.T("放回安裝前的檔案", "The file from before the installation returns") : file.Role;
             plan.Add(file.Existed ? FileAction.Restore : FileAction.Remove, file.Relative, note);
             if (file.VisibleBackup.Length > 0) plan.Add(FileAction.Remove, InstallRecord.Relative(file.VisibleBackup, record.Root), L.T("原檔已放回，不再需要這份備份", "No longer needed once the original is back"));
         }

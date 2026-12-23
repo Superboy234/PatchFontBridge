@@ -78,7 +78,8 @@ sealed class GameScan {
     public static string PatchProblem(string patch, Analysis analysis, InstallRecord record) {
         if (!File.Exists(patch)) return L.T("找不到這個檔案。", "This file does not exist.");
         if (record != null && record.Owns(patch))
-            return L.T("這是本工具安裝或備份的檔案，更新時會被換掉。請選擇漢化補丁原本的 DLL。", "This file was installed or backed up by this tool and is replaced during an update. Choose the patch's own DLL.");
+            return L.T("這是本工具安裝或備份的檔案，更新時會被換掉。", "This file was installed or backed up by this tool and is replaced during an update.") + L.T("", " ")
+                + (record.SourceAdvice ?? L.T("請選擇漢化補丁原本的 DLL。", "Choose the patch's own DLL."));
         try {
             if (Core.IsFontHook(patch)) return L.T("這是 SimpleFontHook 本身，不是漢化補丁。", "This is SimpleFontHook itself, not a localization patch.");
             var file = new Pe(patch);
@@ -226,6 +227,9 @@ sealed class GameSession {
     public Candidate SelectedHost { get { return Hosts.FirstOrDefault(h => h.Name == Host); } }
 
     // ---- Patch ------------------------------------------------------------------------------
+
+    /// <summary>What to do when an update would need the patch of this installation and it is gone, or null.</summary>
+    public string PatchAdvice { get { return Record != null && IsInstalledPatch(PatchPath) ? Record.SourceAdvice : null; } }
 
     bool IsInstalledPatch(string path) { return path.Length > 0 && Install.Installed && Same(path, Install.SourcePatch); }
 

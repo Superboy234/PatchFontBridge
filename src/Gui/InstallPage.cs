@@ -183,7 +183,7 @@ sealed class InstallPage : Page {
         if (phase == GamePhase.NoHost) return L.T("找到可用的載入入口後才需要漢化補丁", "Only needed once there is a usable entry DLL");
         switch (s.PatchOrigin) {
             case PatchOrigin.Detected: return L.T("自動找到的，請確認是這個遊戲的漢化補丁", "Found automatically; please check it is the patch for this game") + (s.PatchEvidence.Length > 0 ? L.T("（" + s.PatchEvidence + "）", " (" + s.PatchEvidence + ")") : "");
-            case PatchOrigin.Installed: return L.T("目前這次安裝的來源；更新時會先取回這個原件", "The source of the current installation; an update brings this original back first");
+            case PatchOrigin.Installed: return s.PatchAdvice != null ? L.T("這次安裝的來源，但檔案已經不在了；更新前要先選擇另一份", "The source of the current installation, but the file is gone; choose another copy before an update") : L.T("目前這次安裝的來源；更新時會先取回這個原件", "The source of the current installation; an update brings this original back first");
             case PatchOrigin.User: return L.T("你為這個遊戲選擇的檔案", "The file you chose for this game");
             default: return s.IsSettled ? L.T("遊戲資料夾裡沒有找到，請自己選擇（通常叫 winmm.dll）", "None found in the game folder. Choose it yourself; it is usually called winmm.dll") : L.T("正在尋找…", "Searching…");
         }
@@ -240,7 +240,9 @@ sealed class InstallPage : Page {
             case GamePhase.FilesMissing:
                 c = new BannerContent(Tone.Error, L.T("安裝的檔案不見了", "Installed files are missing"), L.T("通常是防毒軟體把它們隔離了。少了這些檔案，漢化可能無法載入：", "Antivirus software has probably quarantined them. Without these files the patch may not load:"));
                 c.Points.AddRange(s.Record.Missing);
-                c.Advice = L.T("先查看防毒軟體的隔離區或保護歷程記錄。確認信任這些檔案後，在那裡允許它們，再按「更新整合」重新裝入。", "Check the quarantine or protection history of your antivirus software first. If you trust the files, allow them there, then choose Update to install them again.");
+                c.Advice = L.T("先查看防毒軟體的隔離區或保護歷程記錄。確認信任這些檔案後，在那裡允許它們，", "Check the quarantine or protection history of your antivirus software first. If you trust the files, allow them there, ")
+                    + (s.PatchAdvice == null ? L.T("再按「更新整合」重新裝入。", "then choose Update to install them again.")
+                        : L.T("再依下面的方式重新裝入。\n", "then install them again as follows.\n") + s.PatchAdvice + L.T("最後按「更新整合」。", " Finally, choose Update."));
                 return c;
             case GamePhase.RecordUnreadable:
                 c = new BannerContent(Tone.Error, L.T("讀不到安裝紀錄", "The installation record cannot be read"), s.Install.Reason);

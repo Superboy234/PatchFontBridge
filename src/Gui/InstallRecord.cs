@@ -36,6 +36,23 @@ sealed class InstallRecord {
     /// <summary>Installed files that are gone, relative to the game folder. Antivirus software removes them like that.</summary>
     public readonly List<string> Missing = new List<string>();
 
+    /// <summary>The patch is not where it was installed from, and restoring does not bring it back.</summary>
+    public bool SourceGone;
+    /// <summary>When the patch is gone: its installed copy and the fonts it needs, relative to the game folder. Empty when that copy is missing or changed as well.</summary>
+    public readonly List<string> Copies = new List<string>();
+
+    /// <summary>How to go on without the patch file an update needs, or null when it is there.</summary>
+    public string SourceAdvice {
+        get {
+            if (!SourceGone) return null;
+            string gone = L.T("安裝時用的漢化補丁已經不在了（" + SourcePatch + "）。", "The patch used for this installation is gone (" + SourcePatch + "). ");
+            if (Copies.Count == 0) return gone + L.T("遊戲資料夾裡的副本也不能用。請從防毒軟體的隔離區取回，或重新取得漢化補丁，再選擇它。", "Its copy in the game folder cannot be used either. Get it back from the quarantine of your antivirus software, or get the patch again, and choose it.");
+            string files = string.Join(L.T("、", ", "), Copies);
+            return gone + L.T("更新前，請先把遊戲資料夾裡的 " + files + " 複製到遊戲資料夾以外，再把漢化補丁 DLL 改選為複製出來的 " + Path.GetFileName(Copies[0]) + "。",
+                "Before an update, copy " + files + " from the game folder to a folder outside it. Then choose the copied " + Path.GetFileName(Copies[0]) + " as the patch DLL.");
+        }
+    }
+
     /// <summary>The placement option that produces the same folder again.</summary>
     public string Placement {
         get {
@@ -80,8 +97,18 @@ sealed class InstallRecord {
         }
         record.Logs.AddRange(r.Logs.Select(log => Relative(log, r.Root)));
         record.LastRun = ReadLastRun(record);
+        record.SourceGone = record.SourcePatch.Length > 0 && !File.Exists(record.SourcePatch) && !record.Files.Any(f => f.Existed && Same(f.Target, record.SourcePatch));
+        RecordedFile copy = record.Files.FirstOrDefault(f => !f.Gone && Same(f.Relative, record.Payload));
+        if (record.SourceGone && copy != null && Core.Hash(copy.Target) == copy.InstalledHash) {
+            record.Copies.Add(copy.Relative);
+            record.Copies.AddRange(record.Files.Where(f => !f.Gone && !f.Existed && IsFont(f.Target)).Select(f => f.Relative));
+        }
         return record;
     }
+
+    static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+    static bool IsFont(string file) { return Regex.IsMatch(file, @"\.(ttf|otf|ttc)$", RegexOptions.IgnoreCase); }
 
     public static string Relative(string path, string root) {
         string prefix = root.TrimEnd('\\') + "\\";
@@ -95,7 +122,7 @@ sealed class InstallRecord {
         if (name.Equals("winmm.dll", StringComparison.OrdinalIgnoreCase) && file.Relative.Equals(name, StringComparison.OrdinalIgnoreCase)) return "SimpleFontHook";
         if (name.StartsWith("translation_patch_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("wpm_payload_", StringComparison.OrdinalIgnoreCase))
             return L.T("漢化補丁的完整副本", "Exact copy of the localization patch");
-        if (Regex.IsMatch(name, @"\.(ttf|otf|ttc)$", RegexOptions.IgnoreCase)) return L.T("漢化補丁使用的字型檔", "Font file used by the patch");
+        if (IsFont(name)) return L.T("漢化補丁使用的字型檔", "Font file used by the patch");
         // Before 1.5 a subfolder held the proxy itself, and a second one led to it.
         if (record.Proxy.IndexOf('\\') > 0 && file.Relative.Equals(record.Host, StringComparison.OrdinalIgnoreCase))
             return L.T("入口橋接，轉到「" + record.Folder + "」裡的代理", "Entry bridge to the proxy in “" + record.Folder + "”");
@@ -143,6 +170,7 @@ sealed class InstallRecord {
         Stamp(text, Path.Combine(root, "FontHook.ini"));
         if (record != null) {
             Stamp(text, record.ProxyLog);
+            Stamp(text, record.SourcePatch);
             foreach (RecordedFile file in record.Files) Stamp(text, file.Target);
         }
         return text.ToString();
