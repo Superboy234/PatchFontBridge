@@ -751,7 +751,7 @@ static class GuiDriver {
 
         Title("Review and reality: every copy of the original is gone");
         InstallTruth("install", Opened(otherGame, null));
-        foreach (string copy in Directory.GetFiles(otherRoot, "*", SearchOption.AllDirectories).Where(f => Hash(f) == firstHash)) File.Delete(copy);
+        foreach (string copy in Directory.GetFiles(otherRoot, "*", SearchOption.AllDirectories).Where(p => Hash(p) == firstHash)) File.Delete(copy);
         list = RestoreTruth("restore", otherGame, true);
         Check(list.Contains(@"Missing dll\winmm.dll "), "the original is listed as missing, not as kept");
 
