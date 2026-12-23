@@ -341,7 +341,7 @@ link /nologo /DLL /OPT:NOICF /DEF:data.def /OUT:data.dll fake-data.obj functions
         $package = Invoke-Static $coreType 'Build' @($analysis, $candidate, (Join-Path $work 'packages'), [Enum]::Parse($modeType, 'Entry'), $log, $placement, 'bak', $null)
         $manifest = ([xml][IO.File]::ReadAllText((Join-Path $package 'package.xml'))).Package
         $files = @($manifest.File | ForEach-Object { $_.Path })
-        $expected = @('winmm.dll', 'version.dll', (Join-Path $folders[$placement] $manifest.Payload).TrimStart('\'))
+        $expected = @('winmm.dll', 'version.dll', [IO.Path]::Combine($folders[$placement], $manifest.Payload))
         if (Compare-Object $files $expected) { throw "Wrong files for ${placement}: $($files -join ', ')" }
         if ($manifest.PrimaryProxy -ne 'version.dll' -or $manifest.Folder -ne $folders[$placement] -or $manifest.Payload.Contains('\') -or $manifest.Startup -ne 'entry') { throw "Wrong manifest for $placement" }
         foreach ($file in $manifest.File) {

@@ -460,13 +460,18 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
             Copy-Item -Path "$program*" -Destination $copy
             $legacy = Join-Path $copy (Split-Path $program -Leaf)
             $root = NewGame "from release $number"; $exe = Exe $root; $before = Tree $root; $out = Join-Path $testRoot "legacy-packages-$number"
-            $r = Run $legacy @('build', $exe, (Patch $root), 'version.dll', $out, '--placement', 'translation')
+            $placement = 'translation'
+            $r = Run $legacy @('build', $exe, (Patch $root), 'version.dll', $out, '--placement', $placement)
+            if ($r.Code -ne 0 -and "$($r.Out)$($r.Err)".Contains('root')) { # 1.2 knows only root and dll
+                $placement = 'dll'
+                $r = Run $legacy @('build', $exe, (Patch $root), 'version.dll', $out, '--placement', $placement)
+            }
             Assert ($r.Code -eq 0) "The old version did not build: $($r.Out)$($r.Err)"
             $r = Run $legacy @('install', @(Get-ChildItem $out)[0].FullName)
             Assert ($r.Code -eq 0) "The old version did not install: $($r.Out)$($r.Err)"
             $run = Run $exe @('--expect-font'); Assert ($run.Code -eq 0) "The old installation failed with $($run.Code)"
             $s = PfbJson @('status', $exe)
-            Assert ($s.loaded -and $s.placement -eq 'translation' -and $s.host -eq 'version.dll') "The old installation is not understood: $($s.reason)"
+            Assert ($s.loaded -and $s.placement -eq $placement -and $s.host -eq 'version.dll') "The old installation is not understood: $($s.reason)"
             Pfb 0 @('install', $exe)
             $run = Run $exe @('--expect-font'); Assert ($run.Code -eq 0) "The updated installation failed with $($run.Code)"
             Assert ((PfbJson @('status', $exe)).loaded) 'The updated installation is not confirmed'
