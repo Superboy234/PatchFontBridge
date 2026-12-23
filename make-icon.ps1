@@ -1,4 +1,10 @@
+# Draws assets\WinmmProxyMaker.ico and assets\icon-preview.png. ASCII only.
 $ErrorActionPreference='Stop'
+if($PSVersionTable.PSEdition -eq 'Core'){
+ # System.Drawing for PowerShell 7 is a separate package; Windows PowerShell always has it.
+ & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath
+ exit $LASTEXITCODE
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;

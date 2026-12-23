@@ -1,7 +1,6 @@
 #include <windows.h>
 #include <stdio.h>
 #include <vector>
-static BOOL CALLBACK CountVisible(HWND w,LPARAM ctx){DWORD pid;GetWindowThreadProcessId(w,&pid);if(pid==GetCurrentProcessId()&&IsWindowVisible(w)){wchar_t title[256];GetWindowTextW(w,title,256);wprintf(L"Unexpected visible window: %ls\n",title);++*(int*)ctx;}return TRUE;}
 int wmain(int argc,wchar_t** argv) {
     wchar_t file[32768]; GetSystemDirectoryW(file,32768); wcscat_s(file,L"\\kernel32.dll");
     bool expectFont=argc>1 && wcscmp(argv[1],L"--expect-font")==0;
