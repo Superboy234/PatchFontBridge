@@ -60,30 +60,31 @@ $compiler = @('Framework64', 'Framework') | ForEach-Object { Join-Path $env:WIND
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$compiler) { throw 'csc.exe of .NET Framework 4.x was not found. Enable .NET Framework 4.8 in Windows Features.' }
 
+# The compiler gets paths relative to this folder, so the folder's own name never reaches its command line. PowerShell
+# gets full ones: 5.1 does not find relative paths when the current folder has brackets in its name.
+$root = $PSScriptRoot.TrimEnd('\')
 $previousEncoding = $null
-Push-Location -LiteralPath $PSScriptRoot
+Push-Location -LiteralPath $root
 try {
-    # Every path below is relative to this folder, so its own name never reaches the compiler's command line.
-    if (!(Test-Path -LiteralPath 'assets\WinmmProxyMaker.ico')) { & (Join-Path $PSScriptRoot 'make-icon.ps1') }
+    if (!(Test-Path -LiteralPath "$root\assets\WinmmProxyMaker.ico")) { & "$root\make-icon.ps1" }
     $resources = @(
         'SimpleFontHook\x32\winmm.dll,sfh.x86'
         'SimpleFontHook\x64\winmm.dll,sfh.x64'
         'assets\WinmmProxyMaker.ico,app.icon'
         'assets\icon-preview.png,app.logo'
     )
-    if (Test-Path -LiteralPath 'src\proxy.cpp.in') { $resources += 'src\proxy.cpp.in,proxy.cpp' }
+    if (Test-Path -LiteralPath "$root\src\proxy.cpp.in") { $resources += 'src\proxy.cpp.in,proxy.cpp' }
     foreach ($arch in @('x86', 'x64')) {
-        $proxies = @(Get-ChildItem -LiteralPath (Join-Path 'prebuilt' $arch) -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $proxies = @(Get-ChildItem -LiteralPath "$root\prebuilt\$arch" -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
         if (!$proxies) { throw "No proxy template in prebuilt\$arch. See the developer section of README.md." }
         [Array]::Sort($proxies, [StringComparer]::Ordinal)
         $resources += $proxies | ForEach-Object { "prebuilt\$arch\$_,proxy.$arch.$_" }
     }
     foreach ($file in @($resources | ForEach-Object { $_.Split(',')[0] }) + @('src\app.manifest', 'src\app.config')) {
-        if (!(Test-Path -LiteralPath $file)) { throw "Missing build input: $file. See the developer section of README.md." }
+        if (!(Test-Path -LiteralPath "$root\$file")) { throw "Missing build input: $file. See the developer section of README.md." }
     }
 
-    $root = (Get-Location).ProviderPath.TrimEnd('\')
-    $sources = @(Get-ChildItem -LiteralPath 'src' -Recurse -Filter '*.cs' | Where-Object { $_.Extension -eq '.cs' } |
+    $sources = @(Get-ChildItem -LiteralPath "$root\src" -Recurse -Filter '*.cs' | Where-Object { $_.Extension -eq '.cs' } |
         ForEach-Object { $_.FullName.Substring($root.Length + 1) })
     [Array]::Sort($sources, [StringComparer]::Ordinal)
 
@@ -103,8 +104,9 @@ try {
     $shown = @()
     foreach ($target in @(@('winexe', 'PatchFontBridge.exe'), @('exe', 'PatchFontBridge.Cli.exe'))) {
         $kind, $name = $target
-        if (Test-Path -LiteralPath $name) {
-            try { [IO.File]::Open((Join-Path $root $name), 'Open', 'ReadWrite', 'None').Dispose() }
+        $path = "$root\$name"
+        if (Test-Path -LiteralPath $path) {
+            try { [IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Dispose() }
             catch { throw "$name is in use. Close PatchFontBridge and build again." }
         }
         $messages = & $compiler "/target:$kind" "/out:$name" @options @sources
@@ -113,9 +115,8 @@ try {
         $messages | Where-Object { $shown -notcontains $_ } | ForEach-Object { Write-Host $_ }
         $shown += $messages
         if ($code -ne 0) { throw "csc.exe failed for $name (exit code $code). The compiler messages are above." }
-        $path = Join-Path $root $name
         Set-StableIdentity $path
-        Copy-Item -LiteralPath 'src\app.config' -Destination "$name.config" -Force
+        [IO.File]::Copy("$root\src\app.config", "$path.config", $true)
         $version = [Reflection.AssemblyName]::GetAssemblyName($path).Version
         Write-Host ('Built {0} {1} ({2:N0} bytes, {3} resources)' -f $name, $version, (Get-Item -LiteralPath $path).Length, $resources.Count)
     }
