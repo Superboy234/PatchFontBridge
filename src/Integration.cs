@@ -134,7 +134,6 @@ static class Integration {
             if (retire) FileOps.Delete(source);
             xml.SetAttributeValue("State", "complete");
             record.Save();
-            PrepareLog(record);
         } catch (Exception e) {
             try { Restore(marker, log); }
             catch (Exception rollback) {
@@ -143,6 +142,7 @@ static class Integration {
             throw;
         }
         log(L.T("安裝完成：漢化代理與 SimpleFontHook ", "Installed the patch proxy and SimpleFontHook ") + (string)m.Attribute("Architecture") + "\n" + L.T("備份：", "Backup: ") + backup);
+        PrepareLog(ProxyLog(root, record));
         CleanUp(root, package, backup);
     }
 
@@ -389,14 +389,13 @@ static class Integration {
         return folder == "dll" ? "dll" : folder == "漢化補丁" ? "translation" : "patch";
     }
 
-    static string ProxyLog(Installation r) { return PathGuard.Child(r.Root, r.Text("PrimaryProxy")) + ".proxy.log"; }
+    static string ProxyLog(string root, Installation r) { return PathGuard.Child(root, r.Text("PrimaryProxy")) + ".proxy.log"; }
 
     /// <summary>
     /// An administrator can install into folders where a game started normally may not create files, such as Program Files.
     /// The proxy could then never report a result. So the empty log is put there, writable for everyone who uses the computer.
     /// </summary>
-    static void PrepareLog(Installation r) {
-        string log = ProxyLog(r);
+    static void PrepareLog(string log) {
         try {
             using (var user = WindowsIdentity.GetCurrent())
                 if (File.Exists(log) || !new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) return;
@@ -424,7 +423,7 @@ static class Integration {
             reason = L.T("安裝的 DLL 遺失或已變更：", "Installed DLLs are missing or changed: ") + string.Join(", ", broken);
             return false;
         }
-        string log = ProxyLog(r);
+        string log = ProxyLog(r.Root, r);
         if (!File.Exists(log) || File.GetLastWriteTimeUtc(log) < r.InstalledAt.Value) {
             reason = L.T("等待啟動遊戲以確認載入", "Start the game once to confirm that it loads");
             return false;

@@ -70,7 +70,7 @@ static partial class Core {
     }
 
     public static void BindPatch(Analysis a, string patch) {
-        a.Patch = new Pe(FileOps.Read(patch), Path.GetFullPath(patch));
+        a.Patch = new Pe(patch);
         if (!a.Patch.IsDll) throw new Exception(L.T("請選擇漢化補丁的 DLL。", "Choose the patch DLL."));
         if (a.Game.Machine != a.Patch.Machine)
             throw new Exception(L.T("遊戲是 " + Arch(a.Game) + "，漢化補丁是 " + Arch(a.Patch) + "，位元數不同。", "The game is " + Arch(a.Game) + " but the patch is " + Arch(a.Patch) + "."));
@@ -118,7 +118,7 @@ static partial class Core {
             string local = Path.Combine(root, name);
             if (name.Equals("winmm.dll", StringComparison.OrdinalIgnoreCase) || visited.Contains(local) || !File.Exists(local)) return;
             Pe pe;
-            try { pe = new Pe(FileOps.Read(local), local); }
+            try { pe = new Pe(local); }
             catch (Exception e) { visited.Add(local); Skip(name, e); return; }
             if (pe.Machine == analysis.Game.Machine) Visit(pe, chain + " → " + name, depth + 1, late);
         }
@@ -129,7 +129,7 @@ static partial class Core {
     }
 
     public static Analysis AnalyzeGame(string game) {
-        var a = new Analysis { Game = new Pe(FileOps.Read(game), Path.GetFullPath(game)) };
+        var a = new Analysis { Game = new Pe(game) };
         if (a.Game.IsDll) throw new Exception(L.T("請選擇遊戲 EXE。", "Choose the game EXE."));
         a.GameHash = Hash(game);
         string root = Path.GetDirectoryName(a.Game.PathName);
@@ -153,7 +153,7 @@ static partial class Core {
         if (Known(name, machine)) return L.T("屬於 Windows 的 KnownDLLs，系統一律載入原版", "one of the Windows KnownDLLs, always loaded from the system");
         if (!File.Exists(system)) return L.T("這台電腦沒有對應的系統 DLL", "this computer has no such system DLL");
         try {
-            var pe = new Pe(FileOps.Read(system), system);
+            var pe = new Pe(system);
             if (pe.Machine != machine) return L.T("系統 DLL 的位元數不符", "the system DLL has a different architecture");
             string reason = ProxyImage.Unsupported(name, pe);
             if (reason != null) return reason;

@@ -44,7 +44,7 @@ sealed class Pe {
     readonly uint headerSize, exportRva, exportSize, importRva, delayImportRva;
     int workLeft = WorkLimit;
 
-    public Pe(string path) : this(null, Path.GetFullPath(path), new FileInfo(path).Length) {}
+    public Pe(string path) : this(null, Path.GetFullPath(path), LengthOf(path)) {}
 
     public Pe(byte[] data, string label) : this(data, label, data.Length) {}
 
@@ -242,16 +242,25 @@ sealed class Pe {
         return page[position];
     }
 
+    static long LengthOf(string path) {
+        long result = 0;
+        FileOps.Retry(path, () => { using (var file = FileOps.Open(path)) result = file.Length; });
+        return result;
+    }
+
     byte[] LoadPage(long index) {
         if (pages.Count >= MaxCachedPages) pages.Clear();
         long start = index * PageSize;
         var page = new byte[(int)Math.Min(PageSize, length - start)];
         int filled = 0;
-        using (var file = new FileStream(PathName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-            file.Position = start;
-            int read;
-            while (filled < page.Length && (read = file.Read(page, filled, page.Length - filled)) > 0) filled += read;
-        }
+        FileOps.Retry(PathName, () => {
+            using (var file = FileOps.Open(PathName)) {
+                file.Position = start;
+                filled = 0;
+                int read;
+                while (filled < page.Length && (read = file.Read(page, filled, page.Length - filled)) > 0) filled += read;
+            }
+        });
         if (filled < page.Length) Array.Resize(ref page, filled);
         pages[index] = page;
         return page;

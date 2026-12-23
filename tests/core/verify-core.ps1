@@ -168,6 +168,15 @@ cl /nologo /O2 /MT game.cpp /link version.lib winhttp.lib neighbour.lib dsound.l
         }
     } else { Skip 'analysis: delay-loaded hosts' 'Pe.DelayImports is not in this build' }
 
+    Test 'analysis: a game of more than 2 GB' {
+        $root = NewGame 'large'; $exe = Exe $root
+        & "$env:SystemRoot\System32\fsutil.exe" sparse setflag $exe | Out-Null
+        $file = [IO.File]::OpenWrite($exe); $file.SetLength(2200MB); $file.Dispose()
+        $a = PfbJson @('analyze', $exe)
+        Assert (@($a.candidates | ForEach-Object { $_.name }) -contains 'version.dll') "version.dll was not found: $a"
+        Remove-Item -LiteralPath $exe
+    }
+
     Test 'analysis: an unusable system DLL is explained' {
         $why = $core.GetMethod('WhyNot', $static)
         $system = Join-Path $env:WINDIR $(if ([Environment]::Is64BitOperatingSystem) { 'SysWOW64' } else { 'System32' })
