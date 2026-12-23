@@ -12,6 +12,8 @@
 #include <vector>
 #include <map>
 
+#pragma warning(disable : 4505) // Each of the two programs uses only some of the tests.
+
 static std::wstring ExeFolder() {
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, path, MAX_PATH);
