@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/hero-dark.webp">
+  <img src="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/hero-light.webp" width="100%" alt="兩塊活字「漢」和「字」並排成「漢字」。寫著 PatchFontBridge 的金色橋托住代表漢化補丁的「漢」，橋腳卡進 version.dll 的槽；代表 SimpleFontHook 的「字」穿過橋，插在 winmm.dll 的槽裡。旁邊寫著：漢化與字型共存。">
+</picture>
+
 **繁體中文** | [English](README.en.md)
 
 # PatchFontBridge
@@ -15,6 +20,11 @@
 工具有圖形介面與命令列，都支援繁體中文和英文。它會自動分析遊戲、尋找漢化補丁，寫入前列出所有會變動的檔案，並可以完整還原。
 
 本專案獨立維護，不是 SimpleFontHook 的官方產品。字型替換由 SimpleFontHook 負責，本專案負責代理與安裝。
+
+<a href="https://github.com/Superboy234/PatchFontBridge/blob/main/docs/media/promo.mp4"><img src="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/promo-preview.webp" width="100%" alt="動畫：「漢」和「字」並排在寫著 PatchFontBridge 的橋上，上方印出換了字型的中文句子；接著和只有漢化、只有換字型的兩行對照，再重演橋鑄好後兩塊活字落下的過程。"></a>
+
+<sub><a href="https://github.com/Superboy234/PatchFontBridge/blob/main/docs/media/promo.mp4">看有聲完整影片（30 秒）</a></sub><br>
+<sub>活字是比喻，句子與視窗內容是示範資料。字型由 SimpleFontHook 替換，預設保留補丁原本的字型，影片示範的是另選字型後的結果；能不能用取決於遊戲實際載入哪些 DLL。</sub>
 
 ## 目錄
 

@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/hero-dark.webp">
+  <img src="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/hero-light.webp" width="100%" alt="Two pieces of printing type, 漢 and 字, stand side by side and read 漢字, Chinese characters. A golden bridge that bears the name PatchFontBridge carries 漢, the localization patch; the foot of the bridge fits the version.dll slot. 字, SimpleFontHook, passes through the bridge into the winmm.dll slot. The tagline reads 漢化與字型共存, patch and font working together.">
+</picture>
+
 [繁體中文](README.md) | **English**
 
 # PatchFontBridge
@@ -15,6 +20,11 @@ Many localization patches enter a game through a file called `winmm.dll`. [Simpl
 There is a graphical interface and a command line, both in English and Traditional Chinese. The tool analyzes the game, looks for the patch, lists every file it will change before writing anything, and can restore the game completely.
 
 This project is independent and not an official SimpleFontHook product. SimpleFontHook replaces the fonts; PatchFontBridge provides the proxy and the installation.
+
+<a href="https://github.com/Superboy234/PatchFontBridge/blob/main/docs/media/promo.mp4"><img src="https://raw.githubusercontent.com/Superboy234/PatchFontBridge/main/docs/media/promo-preview.webp" width="100%" alt="Animation: 漢 and 字 stand side by side on the PatchFontBridge bridge, and a Chinese sentence is printed above them in a new font. That sentence is then compared with one that is only translated and one that only has the new font. At the end the two pieces drop into place again."></a>
+
+<sub><a href="https://github.com/Superboy234/PatchFontBridge/blob/main/docs/media/promo.mp4">Watch the full film with sound (30 seconds)</a></sub><br>
+<sub>On-screen text is in Traditional Chinese. The metal type is a metaphor; the sentences and the window contents are sample data. SimpleFontHook replaces the font; by default the patch keeps its own, and the film shows the result after another font was chosen. Whether the setup works depends on which DLLs the game loads.</sub>
 
 ## Contents
 
